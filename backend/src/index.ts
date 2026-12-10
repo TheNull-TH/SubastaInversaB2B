@@ -6,6 +6,8 @@ import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import apiRoutes from "./routes";
 import type { Env } from "./types/env";
 
+export { AuctionRoom } from "./durable-objects/auction-room";
+
 const app = new Hono<Env>();
 
 app.use("*", logger());

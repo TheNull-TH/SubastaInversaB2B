@@ -10,5 +10,19 @@
       "database_id": "PEGAR_DATABASE_ID_AQUI",
       "migrations_dir": "migrations"
     }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "AUCTION_ROOM",
+        "class_name": "AuctionRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1-auction-room",
+      "new_sqlite_classes": ["AuctionRoom"]
+    }
   ]
 }

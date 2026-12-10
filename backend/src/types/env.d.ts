@@ -5,6 +5,7 @@ import type { AuthenticatedUser } from "./auth.types";
 export type Env = {
   Bindings: {
     DB: D1Database;
+    AUCTION_ROOM: DurableObjectNamespace;
     JWT_SECRET: string;
     JWT_ISSUER: string;
     JWT_AUDIENCE: string;
