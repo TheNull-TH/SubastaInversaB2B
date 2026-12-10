@@ -1,107 +1,87 @@
-export type UserRole = 'requester' | 'supplier';
+export type UserRole = 'requester' | 'supplier' | 'admin';
+export type PublicRole = Exclude<UserRole, 'admin'>;
+export type CompanyType = 'requester' | 'supplier' | 'both';
 
 export interface AuthUser {
   id: string;
+  companyId: string;
+  fullName: string;
   email: string;
-  name: string;
   role: UserRole;
-  company?: string;
-  token: string;
+  companyName: string;
 }
 
 export interface LoginCredentials {
   email: string;
   password: string;
+  turnstileToken?: string;
 }
 
 export interface RegisterData {
-  name: string;
+  businessName: string;
+  taxId: string;
+  companyType: CompanyType;
+  fullName: string;
   email: string;
   password: string;
-  role: UserRole;
-  company?: string;
+  role: PublicRole;
+  turnstileToken?: string;
 }
 
-export type AuctionStatus = 'draft' | 'open' | 'in_progress' | 'closed' | 'awarded' | 'cancelled';
-
-export type AuctionType = 'standard' | 'sealed';
-
-export interface AuctionItem {
-  itemId: string;
-  name: string;
-  description: string;
-  category: string;
-  quantity: number;
-  unit: string;
-  specifications: Record<string, string>;
-}
-
-export interface Bid {
-  id: string;
-  auctionId: string;
-  supplierId: string;
-  supplierName: string;
-  amount: number;
-  currency: string;
-  notes?: string;
-  createdAt: string;
-  updatedAt: string;
-}
+export type AuctionStatus = 'draft' | 'scheduled' | 'open' | 'closed' | 'cancelled';
 
 export interface Auction {
   id: string;
   title: string;
   description: string;
-  items: AuctionItem[];
-  requesterId: string;
-  requesterName: string;
-  requesterCompany: string;
+  ceilingPriceMinor: number;
+  minimumDecrementMinor: number;
+  currencyCode: string;
+  startsAt: string;
+  endsAt: string;
   status: AuctionStatus;
-  auctionType: AuctionType;
-  minimumBidIncrement: number;
-  deadline: string;
+  currentLowestOfferMinor: number | null;
+}
+
+export interface AuctionBid {
+  sequence: number;
+  amountMinor: number;
+  currencyCode: string;
   createdAt: string;
-  updatedAt: string;
-  currency: string;
-  currencySymbol: string;
-  joinCode?: string;
-  acceptedSuppliers: string[];
-  bids: Bid[];
-  lowestBid?: Bid;
-  metrics?: {
-    totalBids: number;
-    totalSuppliers: number;
-    priceRange: { min: number; max: number; avg: number };
-  };
+  anonymousNumber: number;
+  isOwn?: boolean;
+}
+
+export interface AuctionResult {
+  resultStatus: 'awarded' | 'no_bids';
+  finalPriceMinor: number | null;
+  savingsMinor: number | null;
+  closedAt: string;
+  winnerAnonymousNumber: number | null;
+  isWinner?: boolean;
+}
+
+export interface CreateAuctionInput {
+  title: string;
+  description: string;
+  ceilingPriceMinor: number;
+  minimumDecrementMinor: number;
+  currencyCode: string;
+  startsAt: string;
+  endsAt: string;
 }
 
 export interface AuctionFilters {
   status?: AuctionStatus;
   search?: string;
-  category?: string;
-  page?: number;
-  limit?: number;
-}
-
-export interface PaginatedResponse<T> {
-  data: T[];
-  total: number;
-  page: number;
-  limit: number;
-  hasMore: boolean;
-}
-
-export interface Notification {
-  id: string;
-  type: 'bid' | 'auction' | 'system';
-  title: string;
-  message: string;
-  read: boolean;
-  createdAt: string;
 }
 
 export interface APIError {
   message: string;
   code?: string;
-  details?: Record<string, string[]>;
+  status?: number;
+  details?: Array<{
+    field: string;
+    message: string;
+  }>;
 }

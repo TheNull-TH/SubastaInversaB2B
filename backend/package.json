@@ -9,7 +9,8 @@
     "build": "wrangler deploy --dry-run",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test",
-    "check:config": "wrangler deploy --dry-run"
+    "check:config": "wrangler deploy --dry-run",
+    "db:migrate:local": "wrangler d1 migrations apply subastas-inversas-db --local"
   },
   "dependencies": {
     "hono": "^5.0.0"

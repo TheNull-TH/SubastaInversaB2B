@@ -38,6 +38,13 @@ const secondSupplier = {
   email: "supplier2@example.test",
   companyName: "Second Supplier",
 };
+const thirdSupplier = {
+  ...supplier,
+  id: "f4b39b74-4d4a-41f0-8b64-b9a12a8f3c6d",
+  companyId: "79e7d44f-3e4c-44db-b022-11e7bfb51234",
+  email: "supplier3@example.test",
+  companyName: "Third Supplier",
+};
 const administrator = {
   ...requester,
   id: "8a8076bc-f944-42b8-9485-93e0f25fdd22",
@@ -154,6 +161,127 @@ test("auction detail applies role-based access without exposing participants", a
     requester,
   );
   assert.equal(missingResponse.status, 404);
+});
+
+test("bid history is anonymous and only participating suppliers can read it", async () => {
+  const context = await createContext();
+  const id = "31000000-0000-4000-8000-000000000001";
+  context.database.seedAuction({ requester, id, status: "open" });
+  context.database.participants.set(`${id}:${supplier.companyId}`, {
+    auctionId: id,
+    supplierCompanyId: supplier.companyId,
+    anonymousNumber: 1,
+    joinedAt: new Date().toISOString(),
+  });
+  context.database.participants.set(`${id}:${secondSupplier.companyId}`, {
+    auctionId: id,
+    supplierCompanyId: secondSupplier.companyId,
+    anonymousNumber: 2,
+    joinedAt: new Date().toISOString(),
+  });
+  context.database.bids.push(
+    {
+      auctionId: id,
+      supplierCompanyId: supplier.companyId,
+      bidSequence: 1,
+      amountMinor: 90_000,
+      currencyCode: "PEN",
+      createdAt: new Date().toISOString(),
+    },
+    {
+      auctionId: id,
+      supplierCompanyId: secondSupplier.companyId,
+      bidSequence: 2,
+      amountMinor: 89_000,
+      currencyCode: "PEN",
+      createdAt: new Date().toISOString(),
+    },
+  );
+
+  const supplierResponse = await context.request(
+    `/api/auctions/${id}/bids`,
+    {},
+    supplier,
+  );
+  const supplierBody = await supplierResponse.json();
+  assert.equal(supplierResponse.status, 200);
+  assert.deepEqual(
+    supplierBody.data.bids.map(({ anonymousNumber, isOwn }) => ({
+      anonymousNumber,
+      isOwn,
+    })),
+    [
+      { anonymousNumber: 1, isOwn: true },
+      { anonymousNumber: 2, isOwn: false },
+    ],
+  );
+  assert.equal("supplierCompanyId" in supplierBody.data.bids[0], false);
+  assert.equal("bidderUserId" in supplierBody.data.bids[0], false);
+
+  const ownerResponse = await context.request(
+    `/api/auctions/${id}/bids`,
+    {},
+    requester,
+  );
+  const ownerBids = (await ownerResponse.json()).data.bids;
+  assert.equal(ownerResponse.status, 200);
+  assert.equal(ownerBids[0].anonymousNumber, 1);
+  assert.equal("isOwn" in ownerBids[0], false);
+
+  const nonParticipantResponse = await context.request(
+    `/api/auctions/${id}/bids`,
+    {},
+    thirdSupplier,
+  );
+  assert.equal(nonParticipantResponse.status, 403);
+});
+
+test("closed auction results expose an anonymous winner to authorized participants", async () => {
+  const context = await createContext();
+  const id = "32000000-0000-4000-8000-000000000001";
+  context.database.seedAuction({ requester, id, status: "closed" });
+  context.database.participants.set(`${id}:${supplier.companyId}`, {
+    auctionId: id,
+    supplierCompanyId: supplier.companyId,
+    anonymousNumber: 1,
+    joinedAt: new Date().toISOString(),
+  });
+  context.database.results.set(id, {
+    resultStatus: "awarded",
+    finalPriceMinor: 90_000,
+    savingsMinor: 10_000,
+    closedAt: new Date().toISOString(),
+    winnerCompanyId: supplier.companyId,
+  });
+
+  const supplierResponse = await context.request(
+    `/api/auctions/${id}/results`,
+    {},
+    supplier,
+  );
+  const supplierResult = (await supplierResponse.json()).data.result;
+  assert.equal(supplierResponse.status, 200);
+  assert.equal(supplierResult.winnerAnonymousNumber, 1);
+  assert.equal(supplierResult.isWinner, true);
+  assert.equal("winnerCompanyId" in supplierResult, false);
+
+  const requesterResponse = await context.request(
+    `/api/auctions/${id}/results`,
+    {},
+    requester,
+  );
+  const requesterResult = (await requesterResponse.json()).data.result;
+  assert.equal(requesterResponse.status, 200);
+  assert.equal(requesterResult.finalPriceMinor, 90_000);
+  assert.equal("isWinner" in requesterResult, false);
+  assert.equal("winnerCompanyId" in requesterResult, false);
+
+  const otherRequesterResponse = await context.request(
+    `/api/auctions/${id}/results`,
+    {},
+    otherRequester,
+  );
+  assert.equal(otherRequesterResponse.status, 403);
 });
 
 test("only the requester owner can update a scheduled auction", async () => {
@@ -310,7 +438,7 @@ test("suppliers cannot join closed auctions or act without the supplier role", a
 async function createContext() {
   const database = new FakeDatabase();
   const roomSyncs = [];
-  for (const user of [requester, otherRequester, supplier, secondSupplier, administrator]) {
+  for (const user of [requester, otherRequester, supplier, secondSupplier, thirdSupplier, administrator]) {
     database.seedUser(user);
   }
 
@@ -334,7 +462,7 @@ async function createContext() {
   app.route("/api/auctions", auctionRoutes);
 
   const tokens = new Map();
-  for (const user of [requester, otherRequester, supplier, secondSupplier, administrator]) {
+  for (const user of [requester, otherRequester, supplier, secondSupplier, thirdSupplier, administrator]) {
     tokens.set(user.id, await issueAccessToken(user, environment));
   }
 
@@ -381,6 +509,8 @@ class FakeDatabase {
   users = new Map();
   auctions = new Map();
   participants = new Map();
+  bids = [];
+  results = new Map();
   auditLogs = [];
 
   prepare(sql) {
@@ -454,6 +584,29 @@ class FakeDatabase {
       return this.participants.get(`${values[0]}:${values[1]}`) ?? null;
     }
 
+    if (sql.includes("FROM auction_results AS r")) {
+      const auctionId = values[values.length - 1];
+      const result = this.results.get(auctionId);
+      if (!result) {
+        return null;
+      }
+      const winner = [...this.participants.values()].find(
+        (participant) =>
+          participant.auctionId === auctionId &&
+          participant.supplierCompanyId === result.winnerCompanyId,
+      );
+      return {
+        resultStatus: result.resultStatus,
+        finalPriceMinor: result.finalPriceMinor,
+        savingsMinor: result.savingsMinor,
+        closedAt: result.closedAt,
+        winnerAnonymousNumber: winner?.anonymousNumber ?? null,
+        ...(sql.includes("AS isWinner")
+          ? { isWinner: Number(values[0] === result.winnerCompanyId) }
+          : {}),
+      };
+    }
+
     if (sql.includes("FROM auctions")) {
       return this.auctions.get(values[0]) ?? null;
     }
@@ -462,6 +615,31 @@ class FakeDatabase {
   }
 
   async all(sql, values) {
+    if (sql.includes("FROM bids AS b")) {
+      const isSupplier = sql.includes("AS isOwn");
+      const auctionId = values[values.length - 1];
+      return {
+        success: true,
+        results: this.bids
+          .filter((bid) => bid.auctionId === auctionId)
+          .sort((left, right) => left.bidSequence - right.bidSequence)
+          .map((bid) => ({
+            sequence: bid.bidSequence,
+            amountMinor: bid.amountMinor,
+            currencyCode: bid.currencyCode,
+            createdAt: bid.createdAt,
+            anonymousNumber:
+              this.participants.get(
+                `${auctionId}:${bid.supplierCompanyId}`,
+              )?.anonymousNumber ?? null,
+            ...(isSupplier
+              ? { isOwn: Number(bid.supplierCompanyId === values[0]) }
+              : {}),
+          })),
+        meta: { changes: 0 },
+      };
+    }
+
     let rows = [...this.auctions.values()];
     if (sql.includes("WHERE requester_company_id = ?")) {
       rows = rows.filter((auction) => auction.requesterCompanyId === values[0]);

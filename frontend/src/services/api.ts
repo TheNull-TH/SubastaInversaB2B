@@ -1,162 +1,236 @@
-import type { LoginCredentials, RegisterData, AuthUser, Auction, Bid, PaginatedResponse, APIError } from '../types/auth.ts';
+import type {
+  APIError,
+  Auction,
+  AuctionBid,
+  AuctionFilters,
+  AuctionResult,
+  AuthUser,
+  CreateAuctionInput,
+  LoginCredentials,
+  RegisterData,
+} from '../types/auth.ts';
 
 const API_BASE = '/api';
+const TOKEN_KEY = 'subastas_auth_token';
 
-function getAuthToken(): string | null {
-  return localStorage.getItem('auth_token');
+interface LoginResponse {
+  accessToken: string;
+  user: AuthUser;
 }
 
-function buildHeaders(includeAuth: boolean = true): Record<string, string> {
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+interface JoinResponse {
+  participation: {
+    auctionId: string;
+    anonymousNumber: number;
+    alreadyParticipating: boolean;
   };
-  if (includeAuth) {
-    const token = getAuthToken();
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-  }
-  return headers;
 }
 
-async function handleResponse<T>(response: Response): Promise<T> {
-  if (!response.ok) {
-    let error: APIError;
-    try {
-      error = (await response.json()) as APIError;
-    } catch {
-      error = { message: response.statusText || 'Error en la peticion' };
-    }
-    const httpError = error as APIError & { status: number };
-    httpError.status = response.status;
-    throw httpError;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readValidationDetails(value: unknown): APIError['details'] {
+  if (!Array.isArray(value)) {
+    return undefined;
   }
-  const data = await response.json();
-  return data as T;
+
+  const details = value.filter(
+    (detail): detail is Record<string, unknown> & {
+      field: string;
+      message: string;
+    } =>
+      isRecord(detail) &&
+      typeof detail.field === 'string' &&
+      typeof detail.message === 'string',
+  ).map((detail) => ({
+    field: detail.field,
+    message: detail.message,
+  }));
+
+  return details.length > 0 ? details : undefined;
+}
+
+function readStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY) ?? sessionStorage.getItem(TOKEN_KEY);
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const token = readStoredToken();
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+  });
+
+  if (
+    response.status === 401 &&
+    path !== '/auth/login' &&
+    path !== '/auth/register'
+  ) {
+    clearAccessToken();
+    window.dispatchEvent(new CustomEvent('auth:expired'));
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw {
+      message: response.ok
+        ? 'El servidor devolvió una respuesta no válida'
+        : response.statusText || 'Error en la petición',
+      status: response.status,
+    } satisfies APIError;
+  }
+
+  if (!response.ok || !isRecord(payload) || payload.success !== true) {
+    const errorValue = isRecord(payload) && isRecord(payload.error)
+      ? payload.error
+      : null;
+    throw {
+      message: typeof errorValue?.message === 'string'
+        ? errorValue.message
+        : 'No fue posible completar la solicitud',
+      code: typeof errorValue?.code === 'string' ? errorValue.code : undefined,
+      status: response.status,
+      details: readValidationDetails(errorValue?.details),
+    } satisfies APIError;
+  }
+
+  if (!isRecord(payload.data)) {
+    throw {
+      message: 'El servidor devolvió una respuesta incompleta',
+      status: response.status,
+    } satisfies APIError;
+  }
+
+  return payload.data as T;
+}
+
+function storeToken(token: string, rememberMe: boolean): void {
+  clearAccessToken();
+  const storage = rememberMe ? localStorage : sessionStorage;
+  storage.setItem(TOKEN_KEY, token);
+}
+
+function clearAccessToken(): void {
+  localStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
 }
 
 export const api = {
-  async login(credentials: LoginCredentials): Promise<AuthUser> {
-    const response = await fetch(`${API_BASE}/auth/login`, {
+  getAccessToken(): string | null {
+    return readStoredToken();
+  },
+
+  clearAccessToken,
+
+  async login(credentials: LoginCredentials, rememberMe = false): Promise<AuthUser> {
+    const result = await request<LoginResponse>('/auth/login', {
       method: 'POST',
-      headers: buildHeaders(false),
       body: JSON.stringify(credentials),
     });
-    const user = await handleResponse<AuthUser>(response);
-    if (user.token) {
-      localStorage.setItem('auth_token', user.token);
-    }
-    return user;
+    storeToken(result.accessToken, rememberMe);
+    return result.user;
   },
 
   async register(data: RegisterData): Promise<AuthUser> {
-    const response = await fetch(`${API_BASE}/auth/register`, {
+    const result = await request<{ user: AuthUser }>('/auth/register', {
       method: 'POST',
-      headers: buildHeaders(false),
       body: JSON.stringify(data),
     });
-    const user = await handleResponse<AuthUser>(response);
-    if (user.token) {
-      localStorage.setItem('auth_token', user.token);
-    }
-    return user;
+    return result.user;
   },
 
   async logout(): Promise<void> {
-    try {
-      await fetch(`${API_BASE}/auth/logout`, {
-        method: 'POST',
-        headers: buildHeaders(),
-      });
-    } finally {
-      localStorage.removeItem('auth_token');
-    }
+    clearAccessToken();
   },
 
   async getMe(): Promise<AuthUser> {
-    return handleResponse<AuthUser>(
-      await fetch(`${API_BASE}/auth/me`, { headers: buildHeaders() })
-    );
+    const result = await request<{ user: AuthUser }>('/auth/me');
+    return result.user;
   },
 
-  async getAuctions(
-    filters: { status?: string; search?: string; category?: string; page?: number; limit?: number } = {}
-  ): Promise<PaginatedResponse<Auction>> {
-    const params = new URLSearchParams();
-    if (filters.status) params.set('status', filters.status);
-    if (filters.search) params.set('search', filters.search);
-    if (filters.category) params.set('category', filters.category);
-    if (filters.page) params.set('page', String(filters.page));
-    if (filters.limit) params.set('limit', String(filters.limit));
-    return handleResponse<PaginatedResponse<Auction>>(
-      await fetch(`${API_BASE}/auctions?${params}`, { headers: buildHeaders() })
-    );
+  async getAuctions(filters: AuctionFilters = {}): Promise<Auction[]> {
+    const result = await request<{ auctions: Auction[] }>('/auctions');
+    return result.auctions.filter((auction) => {
+      if (filters.status && auction.status !== filters.status) {
+        return false;
+      }
+      if (
+        filters.search &&
+        !`${auction.title} ${auction.description}`
+          .toLocaleLowerCase()
+          .includes(filters.search.toLocaleLowerCase())
+      ) {
+        return false;
+      }
+      return true;
+    });
   },
 
   async getAuction(id: string): Promise<Auction> {
-    return handleResponse<Auction>(
-      await fetch(`${API_BASE}/auctions/${id}`, { headers: buildHeaders() })
-    );
+    const result = await request<{ auction: Auction }>(`/auctions/${encodeURIComponent(id)}`);
+    return result.auction;
   },
 
-  async createAuction(auction: Omit<Auction, 'id' | 'status' | 'createdAt' | 'updatedAt' | 'bids'>): Promise<Auction> {
-    return handleResponse<Auction>(
-      await fetch(`${API_BASE}/auctions`, {
-        method: 'POST',
-        headers: buildHeaders(),
-        body: JSON.stringify(auction),
-      })
-    );
+  async createAuction(input: CreateAuctionInput): Promise<Auction> {
+    const result = await request<{ auction: Auction }>('/auctions', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return result.auction;
   },
 
-  async updateAuction(id: string, updates: Partial<Auction>): Promise<Auction> {
-    return handleResponse<Auction>(
-      await fetch(`${API_BASE}/auctions/${id}`, {
-        method: 'PATCH',
-        headers: buildHeaders(),
-        body: JSON.stringify(updates),
-      })
+  async updateAuction(id: string, updates: Partial<CreateAuctionInput>): Promise<Auction> {
+    const result = await request<{ auction: Auction }>(
+      `/auctions/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(updates) },
     );
+    return result.auction;
   },
 
-  async deleteAuction(id: string): Promise<void> {
-    await handleResponse(
-      await fetch(`${API_BASE}/auctions/${id}`, {
-        method: 'DELETE',
-        headers: buildHeaders(),
-      })
+  async cancelAuction(id: string): Promise<Auction> {
+    const result = await request<{ auction: Auction }>(
+      `/auctions/${encodeURIComponent(id)}/cancel`,
+      { method: 'POST' },
     );
+    return result.auction;
   },
 
-  async getBids(auctionId: string): Promise<Bid[]> {
-    return handleResponse<Bid[]>(
-      await fetch(`${API_BASE}/auctions/${auctionId}/bids`, { headers: buildHeaders() })
+  async getAuctionBids(id: string): Promise<AuctionBid[]> {
+    const result = await request<{ bids: AuctionBid[] }>(
+      `/auctions/${encodeURIComponent(id)}/bids`,
     );
+    return result.bids;
   },
 
-  async placeBid(auctionId: string, bid: { amount: number; notes?: string }): Promise<Bid> {
-    return handleResponse<Bid>(
-      await fetch(`${API_BASE}/auctions/${auctionId}/bids`, {
-        method: 'POST',
-        headers: buildHeaders(),
-        body: JSON.stringify(bid),
-      })
+  async getAuctionResult(id: string): Promise<AuctionResult> {
+    const result = await request<{ result: AuctionResult }>(
+      `/auctions/${encodeURIComponent(id)}/results`,
     );
+    return result.result;
   },
 
-  async joinAuction(auctionId: string, joinCode?: string): Promise<Auction> {
-    return handleResponse<Auction>(
-      await fetch(`${API_BASE}/auctions/${auctionId}/join`, {
-        method: 'POST',
-        headers: buildHeaders(),
-        body: joinCode ? JSON.stringify({ joinCode }) : undefined,
-      })
+  async joinAuction(id: string): Promise<JoinResponse['participation']> {
+    const result = await request<JoinResponse>(
+      `/auctions/${encodeURIComponent(id)}/join`,
+      { method: 'POST' },
     );
+    return result.participation;
   },
 
-  async getSupplierAuctions(supplierId: string): Promise<Auction[]> {
-    return handleResponse<Auction[]>(
-      await fetch(`${API_BASE}/suppliers/${supplierId}/auctions`, { headers: buildHeaders() })
-    );
+  getWebSocketUrl(auctionId: string): string {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${protocol}//${window.location.host}/api/auctions/${encodeURIComponent(auctionId)}/ws`;
   },
 };

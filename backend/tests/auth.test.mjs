@@ -58,6 +58,72 @@ test("register creates a company, user and audit event without returning the pas
   assert.match([...database.users.values()][0].passwordHash, /^pbkdf2\$sha256\$600000\$/);
 });
 
+test("requesters can register with a matching company type", async () => {
+  const database = new FakeDatabase();
+  const app = createTestApp(makeEnvironment(database));
+  const response = await app.request(
+    "/api/auth/register",
+    jsonRequest(registerInput({
+      businessName: "New Requester Ltd",
+      taxId: "NEW-REQUESTER-001",
+      companyType: "requester",
+      email: "new@requester.example",
+      role: "requester",
+    })),
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 201);
+  assert.equal(body.data.user.role, "requester");
+  assert.equal(database.companies.size, 1);
+});
+
+test("registration reports missing fields without creating an account", async () => {
+  const database = new FakeDatabase();
+  const app = createTestApp(makeEnvironment(database));
+  const requiredFields = [
+    "businessName",
+    "taxId",
+    "companyType",
+    "fullName",
+    "email",
+    "password",
+    "role",
+  ];
+
+  for (const field of requiredFields) {
+    const input = registerInput();
+    delete input[field];
+    const response = await app.request(
+      "/api/auth/register",
+      jsonRequest(input),
+    );
+    const body = await response.json();
+
+    assert.equal(response.status, 400, `${field} should be required`);
+    assert.ok(
+      body.error.details.some((detail) => detail.field === field),
+      `the response should identify ${field}`,
+    );
+  }
+  assert.equal(database.users.size, 0);
+});
+
+test("registration reports password policy errors without echoing the password", async () => {
+  const app = createTestApp(makeEnvironment(new FakeDatabase()));
+  const password = "short";
+  const response = await app.request(
+    "/api/auth/register",
+    jsonRequest(registerInput({ password })),
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 400);
+  assert.equal(body.error.details[0].field, "password");
+  assert.match(body.error.details[0].message, /12 y 128 caracteres/);
+  assert.equal(JSON.stringify(body).includes(password), false);
+});
+
 test("duplicate email is rejected case-insensitively", async () => {
   const database = seededDatabase();
   const app = createTestApp(makeEnvironment(database));
@@ -69,6 +135,27 @@ test("duplicate email is rejected case-insensitively", async () => {
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error.code, "ACCOUNT_ALREADY_EXISTS");
   assert.equal(database.users.size, 1);
+});
+
+test("a newly registered account can log in", async () => {
+  const database = new FakeDatabase();
+  const app = createTestApp(makeEnvironment(database));
+  const input = registerInput();
+  const registration = await app.request(
+    "/api/auth/register",
+    jsonRequest(input),
+  );
+  assert.equal(registration.status, 201);
+
+  const response = await app.request(
+    "/api/auth/login",
+    jsonRequest({ email: input.email, password: input.password }),
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.data.user.email, input.email);
+  assert.equal(typeof body.data.accessToken, "string");
 });
 
 test("public registration rejects the admin role", async () => {

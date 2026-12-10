@@ -36,6 +36,24 @@ export interface JoinAuctionResult {
   alreadyParticipating: boolean;
 }
 
+export interface AuctionBidSummary {
+  sequence: number;
+  amountMinor: number;
+  currencyCode: string;
+  createdAt: string;
+  anonymousNumber: number;
+  isOwn?: boolean;
+}
+
+export interface AuctionResultSummary {
+  resultStatus: "awarded" | "no_bids";
+  finalPriceMinor: number | null;
+  savingsMinor: number | null;
+  closedAt: string;
+  winnerAnonymousNumber: number | null;
+  isWinner?: boolean;
+}
+
 export async function createAuction(
   environment: Env["Bindings"],
   user: AuthenticatedUser,
@@ -134,8 +152,110 @@ export async function getAuction(
   auctionId: string,
 ): Promise<AuctionSummary> {
   const auction = await findAuction(database, auctionId);
-  assertCanViewAuction(user, auction);
+  await assertCanViewAuction(database, user, auction);
   return toSummary(auction);
+}
+
+export async function listAuctionBids(
+  database: D1Database,
+  user: AuthenticatedUser,
+  auctionId: string,
+): Promise<AuctionBidSummary[]> {
+  const auction = await findAuction(database, auctionId);
+  await assertCanViewAuction(database, user, auction);
+  if (
+    user.role === "supplier" &&
+    !(await findParticipant(database, auctionId, user.companyId))
+  ) {
+    throw forbidden();
+  }
+
+  const ownBidColumn = user.role === "supplier"
+    ? ", CASE WHEN b.supplier_company_id = ? THEN 1 ELSE 0 END AS isOwn"
+    : "";
+  const statement = database.prepare(
+    `SELECT
+       b.bid_sequence AS sequence,
+       b.amount_minor AS amountMinor,
+       b.currency_code AS currencyCode,
+       b.created_at AS createdAt,
+       p.anonymous_number AS anonymousNumber
+       ${ownBidColumn}
+     FROM bids AS b
+     JOIN auction_participants AS p
+       ON p.auction_id = b.auction_id
+      AND p.supplier_company_id = b.supplier_company_id
+     WHERE b.auction_id = ?
+     ORDER BY b.bid_sequence ASC`,
+  );
+  const result = await (
+    user.role === "supplier"
+      ? statement.bind(user.companyId, auctionId)
+      : statement.bind(auctionId)
+  ).all<AuctionBidSummary>();
+
+  return result.results.map((bid) => ({
+    ...bid,
+    ...(user.role === "supplier" ? { isOwn: Boolean(bid.isOwn) } : {}),
+  }));
+}
+
+export async function getAuctionResult(
+  database: D1Database,
+  user: AuthenticatedUser,
+  auctionId: string,
+): Promise<AuctionResultSummary> {
+  const auction = await findAuction(database, auctionId);
+  await assertCanViewAuction(database, user, auction);
+  if (auction.status !== "closed") {
+    throw new AuctionServiceError(
+      409,
+      "AUCTION_RESULT_NOT_READY",
+      "Los resultados estarán disponibles al cerrar la licitación",
+    );
+  }
+  if (
+    user.role === "supplier" &&
+    !(await findParticipant(database, auctionId, user.companyId))
+  ) {
+    throw forbidden();
+  }
+
+  const ownWinnerColumn = user.role === "supplier"
+    ? ", CASE WHEN r.winner_company_id = ? THEN 1 ELSE 0 END AS isWinner"
+    : "";
+  const statement = database.prepare(
+    `SELECT
+       r.result_status AS resultStatus,
+       r.final_price_minor AS finalPriceMinor,
+       r.savings_minor AS savingsMinor,
+       r.closed_at AS closedAt,
+       p.anonymous_number AS winnerAnonymousNumber
+       ${ownWinnerColumn}
+     FROM auction_results AS r
+     LEFT JOIN auction_participants AS p
+       ON p.auction_id = r.auction_id
+      AND p.supplier_company_id = r.winner_company_id
+     WHERE r.auction_id = ?
+     LIMIT 1`,
+  );
+  const result = await (
+    user.role === "supplier"
+      ? statement.bind(user.companyId, auctionId)
+      : statement.bind(auctionId)
+  ).first<AuctionResultSummary>();
+
+  if (!result) {
+    throw new AuctionServiceError(
+      409,
+      "AUCTION_RESULT_NOT_READY",
+      "Los resultados todavía no están disponibles",
+    );
+  }
+  if (user.role === "supplier") {
+    result.isWinner = Boolean(result.isWinner);
+  }
+  return result;
 }
 
 export async function updateAuction(
@@ -265,6 +385,9 @@ export async function joinAuction(
   }
 
   const auction = await findAuction(environment.DB, auctionId);
+  if (auction.requesterCompanyId === user.companyId) {
+    throw forbidden();
+  }
   const existing = await findParticipant(environment.DB, auctionId, user.companyId);
   if (existing) {
     return {
@@ -380,16 +503,20 @@ function auctionSelect(): string {
    FROM auctions`;
 }
 
-function assertCanViewAuction(
+async function assertCanViewAuction(
+  database: D1Database,
   user: AuthenticatedUser,
   auction: AuctionRecord,
-): void {
+): Promise<void> {
   if (
     (user.role === "requester" &&
       user.companyId !== auction.requesterCompanyId) ||
     (user.role === "supplier" &&
       auction.status !== "open" &&
-      auction.status !== "scheduled")
+      auction.status !== "scheduled" &&
+      (auction.status !== "closed" ||
+        !(await findParticipant(database, auction.id, user.companyId)))
+    )
   ) {
     throw forbidden();
   }

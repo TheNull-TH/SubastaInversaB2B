@@ -67,11 +67,11 @@ export function DashboardLayout({ children, title, actions }: DashboardLayoutPro
           <div className="border-t border-slate-200 p-4">
             <div className="flex items-center gap-3 mb-3">
               <div className="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center">
-                <span className="text-sm font-semibold text-blue-700">{user?.name?.charAt(0)?.toUpperCase()}</span>
+                <span className="text-sm font-semibold text-blue-700">{user?.fullName.charAt(0).toUpperCase()}</span>
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-slate-900 truncate">{user?.name}</p>
-                <p className="text-xs text-slate-500 truncate">{user?.company}</p>
+                <p className="text-sm font-medium text-slate-900 truncate">{user?.fullName}</p>
+                <p className="text-xs text-slate-500 truncate">{user?.companyName}</p>
               </div>
             </div>
             <button onClick={handleLogout} className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors">

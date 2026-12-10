@@ -1,108 +1,151 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
-import type { Auction, Bid } from '../types/auth.ts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '../services/api.ts';
 
-interface UseWebSocketReturn {
+export type AuctionSocketMessage =
+  | {
+      type: 'AUCTION_STATE';
+      currentLowestOfferMinor: number | null;
+      status: string;
+      endsAt: string;
+      anonymousNumber: number;
+    }
+  | {
+      type: 'AUCTION_OPENED';
+      startsAt: string;
+      endsAt: string;
+    }
+  | {
+      type: 'BID_ACCEPTED';
+      amountMinor: number;
+      anonymousNumber: number;
+      sequence: number;
+    }
+  | { type: 'BID_REJECTED'; reason: string }
+  | { type: 'AUCTION_EXTENDED'; endsAt: string }
+  | {
+      type: 'AUCTION_CLOSED';
+      resultStatus: 'awarded' | 'no_bids';
+      finalPriceMinor: number | null;
+      savingsMinor: number | null;
+    };
+
+interface UseWebSocketResult {
   isConnected: boolean;
-  lastBid: Bid | null;
-  lastAuctionUpdate: Auction | null;
-  subscribeToAuction: (auctionId: string) => void;
-  unsubscribeFromAuction: (auctionId: string) => void;
-  disconnect: () => void;
+  message: AuctionSocketMessage | null;
+  connectionError: string | null;
+  sendBid: (amountMinor: number) => boolean;
 }
 
-export function useWebSocket(): UseWebSocketReturn {
+function isSocketMessage(value: unknown): value is AuctionSocketMessage {
+  if (typeof value !== 'object' || value === null || !('type' in value)) {
+    return false;
+  }
+  const message = value as Record<string, unknown>;
+
+  switch (message.type) {
+    case 'AUCTION_STATE':
+      return (
+        (message.currentLowestOfferMinor === null ||
+          (typeof message.currentLowestOfferMinor === 'number' &&
+            Number.isSafeInteger(message.currentLowestOfferMinor))) &&
+        typeof message.status === 'string' &&
+        typeof message.endsAt === 'string' &&
+        typeof message.anonymousNumber === 'number' &&
+        Number.isSafeInteger(message.anonymousNumber)
+      );
+    case 'AUCTION_OPENED':
+      return typeof message.startsAt === 'string' && typeof message.endsAt === 'string';
+    case 'BID_ACCEPTED':
+      return (
+        typeof message.amountMinor === 'number' &&
+        Number.isSafeInteger(message.amountMinor) &&
+        typeof message.anonymousNumber === 'number' &&
+        Number.isSafeInteger(message.anonymousNumber) &&
+        typeof message.sequence === 'number' &&
+        Number.isSafeInteger(message.sequence)
+      );
+    case 'BID_REJECTED':
+      return typeof message.reason === 'string';
+    case 'AUCTION_EXTENDED':
+      return typeof message.endsAt === 'string';
+    case 'AUCTION_CLOSED':
+      return (
+        (message.resultStatus === 'awarded' || message.resultStatus === 'no_bids') &&
+        (message.finalPriceMinor === null ||
+          typeof message.finalPriceMinor === 'number') &&
+        (message.savingsMinor === null || typeof message.savingsMinor === 'number')
+      );
+    default:
+      return false;
+  }
+}
+
+export function useWebSocket(
+  auctionId: string | null,
+  enabled: boolean,
+): UseWebSocketResult {
+  const socketRef = useRef<WebSocket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
-  const [lastBid, setLastBid] = useState<Bid | null>(null);
-  const [lastAuctionUpdate, setLastAuctionUpdate] = useState<Auction | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<number | null>(null);
-  const subscriptionsRef = useRef<Set<string>>(new Set());
-
-  const connect = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) return;
-
-    try {
-      const ws = new WebSocket(`ws://${window.location.host}/ws`);
-
-      ws.onopen = () => {
-        setIsConnected(true);
-        for (const auctionId of subscriptionsRef.current) {
-          ws.send(JSON.stringify({ type: 'subscribe', auctionId }));
-        }
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const message = JSON.parse(event.data) as { type: string; auctionId: string; data: Bid | Auction };
-          if (message.type === 'new_bid') {
-            setLastBid(message.data as Bid);
-          } else if (message.type === 'auction_update') {
-            setLastAuctionUpdate(message.data as Auction);
-          }
-        } catch {
-          // Ignore malformed WebSocket messages
-        }
-      };
-
-      ws.onclose = () => {
-        setIsConnected(false);
-        const timeout = window.setTimeout(() => {
-          reconnectTimeoutRef.current = window.setTimeout(connect, 3000);
-        }, 100);
-        window.clearTimeout(timeout);
-      };
-
-      ws.onerror = () => {
-        try { ws.close(); } catch { /* ignore */ }
-      };
-
-      wsRef.current = ws;
-    } catch {
-      /* silent fail */
-    }
-  }, []);
-
-  const subscribeToAuction = useCallback((auctionId: string) => {
-    subscriptionsRef.current.add(auctionId);
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'subscribe', auctionId }));
-    } else {
-      connect();
-    }
-  }, [connect]);
-
-  const unsubscribeFromAuction = useCallback((auctionId: string) => {
-    subscriptionsRef.current.delete(auctionId);
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: 'unsubscribe', auctionId }));
-    }
-  }, []);
-
-  const disconnect = useCallback(() => {
-    if (reconnectTimeoutRef.current) {
-      window.clearTimeout(reconnectTimeoutRef.current);
-      reconnectTimeoutRef.current = null;
-    }
-    if (wsRef.current) {
-      wsRef.current.close();
-      wsRef.current = null;
-    }
-    setIsConnected(false);
-  }, []);
+  const [message, setMessage] = useState<AuctionSocketMessage | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
 
   useEffect(() => {
-    connect();
-    return () => {
-      disconnect();
-    };
-  }, [connect, disconnect]);
+    if (!auctionId || !enabled) {
+      setIsConnected(false);
+      return;
+    }
 
-  return {
-    isConnected,
-    lastBid,
-    lastAuctionUpdate,
-    subscribeToAuction,
-    unsubscribeFromAuction,
-    disconnect,
-  };
+    const token = api.getAccessToken();
+    if (!token) {
+      setConnectionError('La sesión expiró. Inicia sesión nuevamente.');
+      return;
+    }
+
+    setConnectionError(null);
+    setMessage(null);
+    let disposed = false;
+    const socket = new WebSocket(api.getWebSocketUrl(auctionId), ['auction.v1', token]);
+    socketRef.current = socket;
+
+    socket.addEventListener('open', () => setIsConnected(true));
+    socket.addEventListener('message', (event) => {
+      try {
+        const data: unknown = JSON.parse(String(event.data));
+        if (isSocketMessage(data)) {
+          setMessage(data);
+        }
+      } catch {
+        setConnectionError('La sala envió un mensaje no válido.');
+      }
+    });
+    socket.addEventListener('error', () => {
+      setConnectionError('No fue posible conectar con la sala de subasta.');
+    });
+    socket.addEventListener('close', (event) => {
+      if (disposed) return;
+      setIsConnected(false);
+      if (event.code !== 1000 && event.code !== 1001) {
+        setConnectionError('La conexión con la sala se cerró. Actualiza para volver a intentar.');
+      }
+    });
+
+    return () => {
+      disposed = true;
+      socket.close(1000, 'Navegación');
+      if (socketRef.current === socket) {
+        socketRef.current = null;
+      }
+    };
+  }, [auctionId, enabled]);
+
+  const sendBid = useCallback((amountMinor: number) => {
+    const socket = socketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+    socket.send(JSON.stringify({ type: 'BID', amountMinor }));
+    return true;
+  }, []);
+
+  return { isConnected, message, connectionError, sendBid };
 }

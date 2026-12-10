@@ -105,6 +105,26 @@ test("room initialization schedules its close alarm without connected WebSockets
   assert.equal(state.alarmAt, Date.parse(database.auction.endsAt));
 });
 
+test("a scheduled auction opens at its start alarm and then schedules its close", async () => {
+  const startsAt = new Date(Date.now() + 50).toISOString();
+  const endsAt = new Date(Date.now() + 60_000).toISOString();
+  const { room, state, database } = createRoom({
+    status: "scheduled",
+    startsAt,
+    endsAt,
+  });
+
+  await synchronizeRoom(room);
+  assert.equal(state.alarmAt, Date.parse(startsAt));
+
+  await new Promise((resolve) => setTimeout(resolve, 75));
+  await room.alarm();
+
+  assert.equal(database.auction.status, "open");
+  assert.equal(state.roomState.status, "open");
+  assert.equal(state.alarmAt, Date.parse(endsAt));
+});
+
 test("a valid bid inside the anti-sniping window extends D1, room state, and alarm", async () => {
   const oldEndsAt = new Date(Date.now() + 10_000).toISOString();
   const { room, database, state } = createRoom({ endsAt: oldEndsAt });
@@ -250,11 +270,15 @@ async function synchronizeRoom(room) {
 function createRoom({
   currentLowestOfferMinor = null,
   bidSequence = 0,
+  status = "open",
+  startsAt = new Date(Date.now() - 60_000).toISOString(),
   endsAt = new Date(Date.now() + 3_600_000).toISOString(),
 } = {}) {
   const database = new FakeDatabase({
     currentLowestOfferMinor,
     bidSequence,
+    status,
+    startsAt,
     endsAt,
   });
   const state = new FakeDurableObjectState();
@@ -386,12 +410,12 @@ class FakeDatabase {
   results = new Map();
   failResultInsert = false;
 
-  constructor({ currentLowestOfferMinor, bidSequence, endsAt }) {
+  constructor({ currentLowestOfferMinor, bidSequence, status, startsAt, endsAt }) {
     const now = Date.now();
     this.auction = {
       auctionId,
-      status: "open",
-      startsAt: new Date(now - 60_000).toISOString(),
+      status,
+      startsAt,
       endsAt,
       ceilingPriceMinor: 100_000,
       minimumDecrementMinor: 1_000,
@@ -495,6 +519,24 @@ class FakeDatabase {
         closedAt,
         resultStatus,
       });
+      return result(1);
+    }
+
+    if (sql.includes("SET status = 'open'")) {
+      const [updatedAt, requestedAuctionId, startsAt, endsAt, startCheck, endCheck] =
+        values;
+      if (
+        requestedAuctionId !== auctionId ||
+        this.auction.status !== "scheduled" ||
+        this.auction.startsAt !== startsAt ||
+        this.auction.endsAt !== endsAt ||
+        Date.parse(this.auction.startsAt) > Date.parse(startCheck) ||
+        Date.parse(this.auction.endsAt) <= Date.parse(endCheck)
+      ) {
+        return result(0);
+      }
+      this.auction.status = "open";
+      this.auction.updatedAt = updatedAt;
       return result(1);
     }
 

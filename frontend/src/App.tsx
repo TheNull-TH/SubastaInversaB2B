@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext.tsx';
 import { AuthLayout } from './components/layout/AuthLayout.tsx';
+import { RequireAuth } from './components/layout/RequireAuth.tsx';
 import { RedirectByRole } from './components/layout/RedirectByRole.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { RegisterPage } from './pages/RegisterPage.tsx';
@@ -11,6 +12,7 @@ import { AuctionDetailPage } from './pages/AuctionDetailPage.tsx';
 import { CreateAuctionPage } from './pages/CreateAuctionPage.tsx';
 import { SupplierAuctionListPage } from './pages/SupplierAuctionListPage.tsx';
 import { SupplierBidsPage } from './pages/SupplierBidsPage.tsx';
+import { AuctionResultsPage } from './pages/AuctionResultsPage.tsx';
 
 function App(): React.ReactElement {
   return (
@@ -27,15 +29,72 @@ function App(): React.ReactElement {
           <Route path="/" element={<RedirectByRole />} />
 
           {/* Requester routes */}
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/auctions" element={<AuctionListPage />} />
-          <Route path="/auctions/:id" element={<AuctionDetailPage />} />
-          <Route path="/auctions/create" element={<CreateAuctionPage />} />
+          <Route
+            path="/dashboard"
+            element={
+              <RequireAuth roles={['requester', 'admin']}>
+                <DashboardPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/auctions"
+            element={
+              <RequireAuth roles={['requester', 'admin']}>
+                <AuctionListPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/auctions/create"
+            element={
+              <RequireAuth roles={['requester']}>
+                <CreateAuctionPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/auctions/:id/results"
+            element={
+              <RequireAuth>
+                <AuctionResultsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/auctions/:id"
+            element={
+              <RequireAuth>
+                <AuctionDetailPage />
+              </RequireAuth>
+            }
+          />
 
           {/* Supplier routes */}
-          <Route path="/supplier-dashboard" element={<SupplierDashboardPage />} />
-          <Route path="/supplier-auctions" element={<SupplierAuctionListPage />} />
-          <Route path="/supplier-bids" element={<SupplierBidsPage />} />
+          <Route
+            path="/supplier-dashboard"
+            element={
+              <RequireAuth roles={['supplier']}>
+                <SupplierDashboardPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/supplier-auctions"
+            element={
+              <RequireAuth roles={['supplier']}>
+                <SupplierAuctionListPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/supplier-bids"
+            element={
+              <RequireAuth roles={['supplier']}>
+                <SupplierBidsPage />
+              </RequireAuth>
+            }
+          />
 
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />

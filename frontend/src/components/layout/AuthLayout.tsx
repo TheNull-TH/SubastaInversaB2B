@@ -1,12 +1,16 @@
-import React from 'react';
-import { Outlet, Navigate } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.tsx';
+import { RedirectByRole } from './RedirectByRole.tsx';
+import { SpinnerOverlay } from '../ui/Spinner.tsx';
 
 export function AuthLayout(): React.ReactElement {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
 
+  if (isLoading) {
+    return <SpinnerOverlay />;
+  }
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return <RedirectByRole />;
   }
 
   return (

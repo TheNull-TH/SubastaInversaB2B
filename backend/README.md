@@ -1,4 +1,9 @@
-# Backend authentication
+# Backend local development
+
+The backend runs Hono on Cloudflare Workers, with D1 for business records and
+one SQLite Durable Object per auction. See the repository
+[README](../README.md) for the full local startup sequence and frontend
+integration.
 
 The backend exposes these authentication endpoints:
 
@@ -8,7 +13,11 @@ The backend exposes these authentication endpoints:
 
 Registration accepts only `requester` and `supplier`. `companyType` must match
 the requested role or be `both`. Login uses the role and active state stored in
-D1; the token is not trusted as the source of current authorization data.
+D1; the token is not trusted as the source of current authorization data. All
+registration fields are required except `turnstileToken`, and passwords must
+contain 12-128 characters. A `VALIDATION_ERROR` response includes safe
+`error.details` entries identifying invalid fields without echoing submitted
+values.
 
 ## Local configuration
 
@@ -70,6 +79,29 @@ not a Cloudflare Workers CPU measurement. Workers Free has a 10 ms CPU limit per
 request, so production compatibility is **not established** until the hash and
 verification paths are measured in the actual remote Worker environment.
 
+## Auction API and live rooms
+
+Authenticated auction routes include:
+
+- `GET /api/auctions` and `GET /api/auctions/:id`
+- `POST /api/auctions`, `PATCH /api/auctions/:id`,
+  `POST /api/auctions/:id/cancel` and `POST /api/auctions/:id/join`
+- `GET /api/auctions/:id/bids` (anonymous numbers; `isOwn` is only included for
+  the authenticated supplier)
+- `GET /api/auctions/:id/results` (owner, administrator or participating
+  supplier; no company identity is returned)
+- `GET /api/auctions/:id/ws` for participating suppliers, authenticated with
+  the `auction.v1` WebSocket subprotocol and a JWT subprotocol value
+
+The Durable Object schedules the start alarm for scheduled auctions, then
+reschedules for their end. Its close alarm persists the result before marking
+the auction closed. The existing anti-sniping extension updates D1 and the
+alarm only after a valid persisted bid.
+
+`npm run db:migrate:local` applies migrations to the local D1 emulator only.
+For the combined static-asset Worker, run `npm run build` at the repository
+root before starting `npm run dev:backend`.
+
 ## Tests and remaining integration checks
 
 Run:
@@ -81,8 +113,11 @@ npx wrangler deploy --dry-run --config backend/wrangler.jsonc
 ```
 
 Authentication tests use an in-memory D1 test double and mock Turnstile; they do
-not create users in the configured D1 database. Remote validation still
-requires the real D1 database ID, configured secrets, and a remote Worker
-measurement. No migration is needed for case-insensitive email uniqueness:
+not create users in the configured D1 database. Auction route tests also use a
+D1 test double. Remote validation still requires the real D1 database ID,
+configured secrets, and a remote Worker measurement. No migration was needed
+for the history/results endpoints because the existing schema already contains
+the bids, participants, and results columns they use. No migration is needed
+for case-insensitive email uniqueness:
 `0001_initial_schema.sql` already declares `users.email` with `COLLATE NOCASE`
 and `UNIQUE`. The initial migration is not changed by the authentication work.

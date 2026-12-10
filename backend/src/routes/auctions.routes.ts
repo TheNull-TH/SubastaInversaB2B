@@ -13,7 +13,9 @@ import {
   cancelAuction,
   createAuction,
   getAuction,
+  getAuctionResult,
   joinAuction,
+  listAuctionBids,
   listAuctions,
   updateAuction,
 } from "../services/auctions.service.ts";
@@ -86,6 +88,42 @@ auctionRoutes.get("/:id", requireAuth, async (context) => {
       auctionId,
     );
     return context.json({ success: true, data: { auction } });
+  } catch (error) {
+    return respondToAuctionError(context, error);
+  }
+});
+
+auctionRoutes.get("/:id/bids", requireAuth, async (context) => {
+  const auctionId = context.req.param("id");
+  if (!isAuctionId(auctionId)) {
+    return validationError(context);
+  }
+
+  try {
+    const bids = await listAuctionBids(
+      context.env.DB,
+      context.get("authenticatedUser"),
+      auctionId,
+    );
+    return context.json({ success: true, data: { bids } });
+  } catch (error) {
+    return respondToAuctionError(context, error);
+  }
+});
+
+auctionRoutes.get("/:id/results", requireAuth, async (context) => {
+  const auctionId = context.req.param("id");
+  if (!isAuctionId(auctionId)) {
+    return validationError(context);
+  }
+
+  try {
+    const result = await getAuctionResult(
+      context.env.DB,
+      context.get("authenticatedUser"),
+      auctionId,
+    );
+    return context.json({ success: true, data: { result } });
   } catch (error) {
     return respondToAuctionError(context, error);
   }

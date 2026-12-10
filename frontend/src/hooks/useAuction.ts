@@ -1,6 +1,6 @@
-import { useState, useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { api } from '../services/api.ts';
-import type { Auction, AuctionFilters, PaginatedResponse, APIError } from '../types/auth.ts';
+import type { APIError, Auction, AuctionFilters } from '../types/auth.ts';
 
 interface UseAuctionsReturn {
   auctions: Auction[];
@@ -17,34 +17,32 @@ export function useAuctions(): UseAuctionsReturn {
   const [auctions, setAuctions] = useState<Auction[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState(true);
-  const [total, setTotal] = useState(0);
 
   const fetchAuctions = useCallback(async (filters: AuctionFilters = {}) => {
     setIsLoading(true);
     setError(null);
     try {
-      const response: PaginatedResponse<Auction> = await api.getAuctions(filters);
-      setAuctions(response.data);
-      setHasMore(response.page * response.limit < response.total);
-      setTotal(response.total);
-    } catch (err: unknown) {
-      const apiError = err as APIError;
-      setError(apiError.message || 'Error al cargar las subastas');
+      setAuctions(await api.getAuctions(filters));
+    } catch (requestError: unknown) {
+      setError((requestError as APIError).message || 'Error al cargar las licitaciones');
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  const refreshAuctions = useCallback(async () => {
-    await fetchAuctions();
-  }, [fetchAuctions]);
+  const refreshAuctions = useCallback(() => fetchAuctions(), [fetchAuctions]);
+  const clearError = useCallback(() => setError(null), []);
 
-  const clearError = useCallback(() => {
-    setError(null);
-  }, []);
-
-  return { auctions, isLoading, error, hasMore, total, fetchAuctions, refreshAuctions, clearError };
+  return {
+    auctions,
+    isLoading,
+    error,
+    hasMore: false,
+    total: auctions.length,
+    fetchAuctions,
+    refreshAuctions,
+    clearError,
+  };
 }
 
 interface UseAuctionReturn {
@@ -68,11 +66,9 @@ export function useAuction(): UseAuctionReturn {
     setError(null);
     setAuctionId(id);
     try {
-      const data: Auction = await api.getAuction(id);
-      setAuction(data);
-    } catch (err: unknown) {
-      const apiError = err as APIError;
-      setError(apiError.message || 'Error al cargar la subasta');
+      setAuction(await api.getAuction(id));
+    } catch (requestError: unknown) {
+      setError((requestError as APIError).message || 'Error al cargar la licitación');
     } finally {
       setIsLoading(false);
     }
@@ -84,10 +80,7 @@ export function useAuction(): UseAuctionReturn {
     }
   }, [auctionId, fetchAuction]);
 
-  const clearError = useCallback(() => {
-    setError(null);
-  }, []);
-
+  const clearError = useCallback(() => setError(null), []);
   return { auction, isLoading, error, auctionId, fetchAuction, refreshAuction, clearError };
 }
 
@@ -95,7 +88,7 @@ interface UseAuctionJoinReturn {
   joint: boolean;
   isLoading: boolean;
   error: string | null;
-  join: (auctionId: string, joinCode?: string) => Promise<void>;
+  join: (auctionId: string) => Promise<void>;
   clearError: () => void;
 }
 
@@ -104,24 +97,20 @@ export function useAuctionJoin(): UseAuctionJoinReturn {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const join = useCallback(async (auctionId: string, joinCode?: string) => {
+  const join = useCallback(async (auctionId: string) => {
     setIsLoading(true);
     setError(null);
     try {
-      await api.joinAuction(auctionId, joinCode);
+      await api.joinAuction(auctionId);
       setJoint(true);
-    } catch (err: unknown) {
-      const apiError = err as APIError;
-      setError(apiError.message || 'Error al unirse a la subasta');
-      throw err;
+    } catch (requestError: unknown) {
+      setError((requestError as APIError).message || 'Error al unirse a la licitación');
+      throw requestError;
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  const clearError = useCallback(() => {
-    setError(null);
-  }, []);
-
+  const clearError = useCallback(() => setError(null), []);
   return { joint, isLoading, error, join, clearError };
 }

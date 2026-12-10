@@ -2,7 +2,11 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Context } from "hono";
 import { requireAuth } from "../middleware/auth.middleware.ts";
-import { parseLoginInput, parseRegisterInput } from "../schemas/auth.schema.ts";
+import {
+  parseLoginInput,
+  validateRegisterInput,
+  type RegisterValidationIssue,
+} from "../schemas/auth.schema.ts";
 import { AuthServiceError } from "../services/auth.errors.ts";
 import { login, registerAccount } from "../services/auth.service.ts";
 import type { Env } from "../types/env";
@@ -28,13 +32,13 @@ authRoutes.use(
 );
 
 authRoutes.post("/register", async (context) => {
-  const input = parseRegisterInput(await readJson(context));
-  if (!input) {
-    return validationError(context);
+  const validation = validateRegisterInput(await readJson(context));
+  if (!validation.input) {
+    return validationError(context, validation.issues);
   }
 
   try {
-    const user = await registerAccount(context.env, input);
+    const user = await registerAccount(context.env, validation.input);
     return context.json(
       {
         success: true,
@@ -86,13 +90,17 @@ async function readJson(context: Context<Env>): Promise<unknown> {
   }
 }
 
-function validationError(context: Context<Env>) {
+function validationError(
+  context: Context<Env>,
+  details?: RegisterValidationIssue[],
+) {
   return context.json(
     {
       success: false,
       error: {
         code: "VALIDATION_ERROR",
         message: "Los datos enviados no son válidos",
+        ...(details && details.length > 0 ? { details } : {}),
       },
     },
     400,

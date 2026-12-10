@@ -173,6 +173,8 @@ export class AuctionRoom implements DurableObject {
           type: "AUCTION_STATE",
           currentLowestOfferMinor: roomState.currentLowestOfferMinor,
           status: roomState.status,
+          endsAt: roomState.endsAt,
+          anonymousNumber: auction.anonymousNumber,
         });
 
         return new Response(null, {
@@ -451,6 +453,92 @@ export class AuctionRoom implements DurableObject {
     }
 
     applyAuctionRecord(roomState, auction);
+    const now = Date.now();
+    if (auction.status === "scheduled" && Date.parse(auction.startsAt) > now) {
+      this.persistRoomState(roomState);
+      await this.ensureAlarmScheduled(roomState);
+      return;
+    }
+
+    if (
+      auction.status === "scheduled" &&
+      Date.parse(auction.startsAt) <= now &&
+      Date.parse(auction.endsAt) > now
+    ) {
+      const transitionedAt = new Date(now).toISOString();
+      const activation = await this.environment.DB
+        .prepare(
+          `UPDATE auctions
+           SET status = 'open', updated_at = ?
+           WHERE id = ?
+             AND status = 'scheduled'
+             AND starts_at = ?
+             AND ends_at = ?
+             AND julianday(starts_at) <= julianday(?)
+             AND julianday(ends_at) > julianday(?)`,
+        )
+        .bind(
+          transitionedAt,
+          auction.auctionId,
+          auction.startsAt,
+          auction.endsAt,
+          transitionedAt,
+          transitionedAt,
+        )
+        .run();
+
+      if (activation.meta.changes === 1) {
+        roomState.status = "open";
+        this.persistRoomState(roomState);
+        await this.ensureAlarmScheduled(roomState);
+        this.broadcast({
+          type: "AUCTION_OPENED",
+          startsAt: roomState.startsAt,
+          endsAt: roomState.endsAt,
+        });
+        return;
+      }
+
+      const latestAuction = await findAuctionRoom(
+        this.environment.DB,
+        auctionId,
+        "",
+      );
+      if (!latestAuction) {
+        await this.state.storage.deleteAlarm();
+        return;
+      }
+      if (
+        latestAuction.status === "scheduled" &&
+        Date.parse(latestAuction.startsAt) <= Date.now()
+      ) {
+        throw new Error("Scheduled auction could not be activated");
+      }
+      applyAuctionRecord(roomState, latestAuction);
+      if (latestAuction.status === "closed") {
+        const result = await this.findAuctionResult(auctionId);
+        if (!result) {
+          throw new Error("Closed auction has no persisted result");
+        }
+        await this.finishRoom(roomState, result, !wasClosed);
+        return;
+      }
+      if (
+        latestAuction.status === "cancelled" ||
+        latestAuction.status === "draft"
+      ) {
+        this.persistRoomState(roomState);
+        await this.state.storage.deleteAlarm();
+        return;
+      }
+      if (!isAlarmManagedStatus(latestAuction.status)) {
+        throw new Error("Auction has an unsupported status for its timer alarm");
+      }
+      this.persistRoomState(roomState);
+      await this.ensureAlarmScheduled(roomState);
+      return;
+    }
+
     if (Date.parse(auction.endsAt) > Date.now()) {
       this.persistRoomState(roomState);
       await this.ensureAlarmScheduled(roomState);
@@ -627,12 +715,15 @@ export class AuctionRoom implements DurableObject {
       return;
     }
 
-    const endTimestamp = Date.parse(roomState.endsAt);
-    if (!Number.isFinite(endTimestamp)) {
-      throw new Error("Auction close time is invalid");
+    const scheduledStart = roomState.status === "scheduled";
+    const alarmTimestamp = Date.parse(
+      scheduledStart ? roomState.startsAt : roomState.endsAt,
+    );
+    if (!Number.isFinite(alarmTimestamp)) {
+      throw new Error("Auction timer time is invalid");
     }
 
-    const alarmAt = Math.max(endTimestamp, Date.now());
+    const alarmAt = Math.max(alarmTimestamp, Date.now());
     const currentAlarm = await this.state.storage.getAlarm();
     if (currentAlarm !== alarmAt) {
       await this.state.storage.setAlarm(alarmAt);

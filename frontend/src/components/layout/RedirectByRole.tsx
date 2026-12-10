@@ -18,9 +18,7 @@ export function RedirectByRole(): React.ReactElement | null {
     return <Navigate to="/login" replace />;
   }
 
-  const redirectPath = user?.role === 'supplier'
-    ? '/supplier-auctions'
-    : '/dashboard';
+  const redirectPath = user?.role === 'supplier' ? '/supplier-auctions' : '/dashboard';
 
   return <Navigate to={redirectPath} replace />;
 }

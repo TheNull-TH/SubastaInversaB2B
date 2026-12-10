@@ -1,44 +1,93 @@
-# Subastas Inversas B2B
+# Sistema de Subastas Inversas B2B
 
-Monorepo inicial para una plataforma de licitaciones empresariales inversas en
-tiempo real. Un solicitante podrá publicar una necesidad y varios proveedores
-competirán presentando ofertas de precio progresivamente menor. No es una tienda
-virtual ni un sistema de comercio electrónico convencional.
+Monorepo para una plataforma de licitaciones empresariales: un solicitante
+publica una necesidad y proveedores inscritos compiten con ofertas de precio
+progresivamente menor. No es una tienda virtual ni un sistema de comercio
+electrónico convencional.
 
-## Arquitectura objetivo
+## Arquitectura
 
-- **Backend:** Cloudflare Workers, Hono y TypeScript.
-- **Motor de subastas:** Cloudflare Durable Objects con SQLite.
-- **Tiempo real y temporizadores:** WebSockets con Hibernation API y Durable
-  Objects Alarms API.
-- **Persistencia general:** Cloudflare D1.
 - **Frontend:** React, Vite, TypeScript y Tailwind CSS.
-- **Diseño asistido:** Google Stitch mediante MCP.
+- **API:** Hono sobre Cloudflare Workers.
+- **Persistencia:** Cloudflare D1.
+- **Sala por licitación:** Durable Objects con SQLite y WebSocket Hibernation.
+- **Tiempo:** Alarms API para iniciar licitaciones programadas, aplicar
+  anti-sniping y cerrar subastas.
+- **Estáticos:** `frontend/dist` se sirve desde Workers Static Assets en el mismo
+  origen que la API.
 
-Esta fase solo prepara la estructura y las herramientas. No configura bases de
-datos o bindings, ni implementa autenticación, licitaciones, pujas o WebSockets.
-La arquitectura prevista está descrita en [docs/README.md](./docs/README.md).
+La configuración utiliza D1 y Durable Objects; no utiliza R2, Queues,
+Vectorize, Firebase, Supabase ni bases de datos externas. Las claves de Stitch y
+otros secretos no forman parte del bundle del navegador ni de los archivos
+versionados.
 
-## Requisitos
+## Desarrollo local
 
-- Node.js compatible con las versiones instaladas (Node.js 24 recomendado).
-- npm 10 o superior.
+Requiere Node.js y npm. Desde PowerShell:
 
-## Inicio rápido
-
-```bash
+```powershell
 npm install
-npm run dev          # Frontend Vite
-npm run dev:backend  # Worker local
+Copy-Item backend\.dev.vars.example backend\.dev.vars
 ```
+
+Edita `backend\.dev.vars` con un `JWT_SECRET` local aleatorio de al menos 32
+bytes y mantén `TURNSTILE_ENABLED=false` para las pruebas locales.
+
+Aplica la migración **solo a D1 local** y arranca el Worker:
+
+```powershell
+npm run db:migrate:local
+npm run dev:backend
+```
+
+En otra terminal, inicia Vite. El proxy `/api` reenvía las peticiones al Worker:
+
+```powershell
+npm run dev:frontend
+```
+
+Vite queda en `http://localhost:5173` y el Worker en `http://localhost:8787`.
+Para probar el bundle integrado con Workers Static Assets, ejecuta primero
+`npm run build` y luego abre `http://localhost:8787`.
+
+El registro público crea cuentas `requester` o `supplier`; no existe registro
+público de `admin`. El panel de administración solo supervisa las licitaciones
+que devuelve la API; no hay endpoints para administrar usuarios o empresas.
+
+## Endpoints implementados
+
+- Autenticación: `POST /api/auth/register`, `POST /api/auth/login` y
+  `GET /api/auth/me`.
+- Licitaciones: listado, detalle, creación, modificación, cancelación e
+  inscripción bajo `/api/auctions`.
+- Historial anónimo: `GET /api/auctions/:id/bids`.
+- Resultado: `GET /api/auctions/:id/results` (disponible al cerrar).
+- Sala en vivo: `GET /api/auctions/:id/ws`; el navegador presenta el JWT mediante
+  el subprotocolo WebSocket `auction.v1`. No se envía en la URL.
+
+El servidor es la autoridad para permisos, importes, decrementos, estado,
+persistencia de pujas y resultados. El cliente no simula ofertas ni identifica
+a proveedores competidores.
 
 ## Comprobaciones
 
-```bash
+```powershell
 npm run typecheck
+npm test --workspace=backend
 npm run build
 npm run check:wrangler
 ```
 
-La comprobación de Wrangler construye el Worker en modo `--dry-run`; no despliega
-ningún servicio.
+`npm run build` compila el frontend y luego ejecuta Wrangler con `--dry-run`;
+**no despliega**. `backend/wrangler.jsonc` conserva un placeholder para el ID de
+D1 remoto, que debe configurarse antes de cualquier despliegue. Las pruebas del
+backend usan un D1 simulado y no alteran datos locales.
+
+## Consideraciones pendientes
+
+- Medir PBKDF2 dentro de Workers: las 600.000 iteraciones no han sido verificadas
+  contra el límite CPU de Workers Free.
+- Para habilitar Turnstile, agregar el widget del lado cliente y configurar sus
+  claves únicamente en el entorno correspondiente.
+- La clave Stitch previamente compartida en la conversación no está almacenada
+  en el repositorio; revócala y rótala si continúa activa.

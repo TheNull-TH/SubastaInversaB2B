@@ -1,52 +1,65 @@
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { AuthUser, LoginCredentials, RegisterData } from '../types/auth.ts';
 import { api } from '../services/api.ts';
+import { getErrorMessage } from '../utils/errors.ts';
 
 interface AuthContextState {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
-  login: (credentials: LoginCredentials) => Promise<void>;
+  login: (credentials: LoginCredentials, rememberMe?: boolean) => Promise<void>;
   register: (data: RegisterData) => Promise<void>;
   logout: () => void;
   clearError: () => void;
 }
 
+const INACTIVITY_THRESHOLD = 30 * 60 * 1000;
 const AuthContext = createContext<AuthContextState | undefined>(undefined);
 
-export function AuthProvider({ children }: { children: ReactNode }): React.ReactElement {
+function useAutoLogout(logoutFn: () => void, enabled: boolean): void {
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
+    let timer: number | undefined;
+    const resetTimer = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(logoutFn, INACTIVITY_THRESHOLD);
+    };
+
+    const events: Array<keyof WindowEventMap> = ['mousemove', 'keydown', 'scroll'];
+    events.forEach((event) => window.addEventListener(event, resetTimer));
+    resetTimer();
+
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((event) => window.removeEventListener(event, resetTimer));
+    };
+  }, [enabled, logoutFn]);
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }): React.ReactElement {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const hasInitialized = useRef(false);
 
-  useEffect(() => {
-    const initAuth = async () => {
-      try {
-        const currentUser = localStorage.getItem('auth_token');
-        if (currentUser) {
-          const userData = await api.getMe();
-          setUser(userData);
-        }
-      } catch {
-        localStorage.removeItem('auth_token');
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    initAuth();
-  }, []);
-
-  const login = useCallback(async (credentials: LoginCredentials) => {
+  const login = useCallback(async (credentials: LoginCredentials, rememberMe = false) => {
     setIsLoading(true);
     setError(null);
     try {
-      const userData = await api.login(credentials);
-      setUser(userData);
-    } catch (err: unknown) {
-      const apiError = err as { message: string; status?: number };
-      setError(apiError.message || 'Error al iniciar sesion');
-      throw err;
+      setUser(await api.login(credentials, rememberMe));
+    } catch (loginError: unknown) {
+      const status = typeof loginError === 'object' && loginError !== null && 'status' in loginError
+        ? loginError.status
+        : undefined;
+      const message = status === 401
+        ? 'Correo electrónico o contraseña incorrectos'
+        : getErrorMessage(loginError, 'Error al iniciar sesión');
+      setError(message);
+      throw loginError;
     } finally {
       setIsLoading(false);
     }
@@ -56,19 +69,17 @@ export function AuthProvider({ children }: { children: ReactNode }): React.React
     setIsLoading(true);
     setError(null);
     try {
-      const userData = await api.register(data);
-      setUser(userData);
-    } catch (err: unknown) {
-      const apiError = err as { message: string; status?: number };
-      setError(apiError.message || 'Error al registrarse');
-      throw err;
+      await api.register(data);
+    } catch (registerError: unknown) {
+      setError(getErrorMessage(registerError, 'Error al registrarse'));
+      throw registerError;
     } finally {
       setIsLoading(false);
     }
   }, []);
 
   const logout = useCallback(() => {
-    api.logout().catch(() => {});
+    api.clearAccessToken();
     setUser(null);
   }, []);
 
@@ -76,11 +87,46 @@ export function AuthProvider({ children }: { children: ReactNode }): React.React
     setError(null);
   }, []);
 
+  useEffect(() => {
+    if (hasInitialized.current) {
+      return;
+    }
+    hasInitialized.current = true;
+
+    const initialize = async () => {
+      if (!api.getAccessToken()) {
+        setIsLoading(false);
+        return;
+      }
+      try {
+        setUser(await api.getMe());
+      } catch {
+        api.clearAccessToken();
+        setUser(null);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    void initialize();
+  }, []);
+
+  useAutoLogout(logout, user !== null);
+
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      api.clearAccessToken();
+      setUser(null);
+    };
+    window.addEventListener('auth:expired', handleAuthExpired);
+    return () => window.removeEventListener('auth:expired', handleAuthExpired);
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
         user,
-        isAuthenticated: !!user,
+        isAuthenticated: user !== null,
         isLoading,
         error,
         login,
