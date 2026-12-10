@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "subastas-inversas-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-09",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "subastas-inversas-db",
+      "database_id": "PEGAR_DATABASE_ID_AQUI",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

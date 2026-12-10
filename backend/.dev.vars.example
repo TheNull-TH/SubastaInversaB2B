@@ -1,0 +1,7 @@
+# Copy this file to .dev.vars when local-only variables are needed.
+# Do not put real credentials in this example file.
+JWT_SECRET=
+JWT_ISSUER=subastas-inversas-b2b
+JWT_AUDIENCE=subastas-inversas-api
+TURNSTILE_ENABLED=false
+# Set TURNSTILE_SECRET_KEY only when TURNSTILE_ENABLED=true.
