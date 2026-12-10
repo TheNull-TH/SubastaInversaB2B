@@ -1,21 +1,62 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Material+Symbols+Outlined:wght,opsz@100..700,1&display=swap');
 @import "tailwindcss";
 
-:root {
-  font-family: system-ui, sans-serif;
-  color: #172033;
-  background: #f8fafc;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
+@theme {
+  --color-bg: #f8fafc;
+  --color-surface: #ffffff;
+
+  /* Primary — deep blue from Stitch */
+  --color-primary-default: #001c70;
+  --color-primary-light: #3a42b0;
+  --color-primary-dark: #001144;
+  --color-primary-faint: #eceffc;
+
+  /* Second — green accent from Stitch */
+  --color-second-default: #0f766e;
+  --color-second-light: #52c4ba;
+  --color-second-faint: #e6f9f5;
+
+  /* Neutral / slate scale */
+  --color-neutral-900: #0d1c2e;
+  --color-neutral-700: #334155;
+  --color-neutral-600: #475569;
+  --color-neutral-500: #64748b;
+  --color-neutral-400: #94a3b8;
+  --color-neutral-300: #cbd5e1;
+  --color-neutral-200: #e2e8f0;
+  --color-neutral-100: #f1f5f9;
+
+  /* Semantic */
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+  --color-info: #2563eb;
+
+  /* Radius */
+  --radius-sm: 2px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(15,23,42,0.06);
+  --shadow-md: 0 4px 6px -1px rgba(15,23,42,0.08), 0 2px 4px -2px rgba(15,23,42,0.06);
+  --shadow-lg: 0 12px 24px -4px rgba(15,23,42,0.08);
+  --shadow-xl: 0 24px 48px -12px rgba(15,23,42,0.12);
+
+  /* Font stack */
+  --font-sans:
+    'Inter',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
 }
 
 body {
-  margin: 0;
-  min-width: 320px;
-  min-height: 100vh;
-}
-
-main {
-  max-width: 48rem;
-  margin: 0 auto;
-  padding: 4rem 1.5rem;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background: var(--color-bg);
+  color: var(--color-neutral-900);
 }
