@@ -55,6 +55,14 @@ export interface AuctionResultSummary {
   isWinner?: boolean;
 }
 
+export interface WonAuctionSummary {
+  id: string;
+  title: string;
+  currencyCode: string;
+  winningOfferMinor: number;
+  closedAt: string;
+}
+
 export async function createAuction(
   environment: Env["Bindings"],
   user: AuthenticatedUser,
@@ -145,6 +153,35 @@ export async function listAuctions(
   ).all<AuctionRecord>();
 
   return result.results.map(toSummary);
+}
+
+export async function listWonAuctions(
+  database: D1Database,
+  user: AuthenticatedUser,
+): Promise<WonAuctionSummary[]> {
+  if (user.role !== "supplier") {
+    throw forbidden();
+  }
+
+  const result = await database
+    .prepare(
+      `SELECT
+         a.id,
+         a.title,
+         a.currency_code AS currencyCode,
+         r.final_price_minor AS winningOfferMinor,
+         r.closed_at AS closedAt
+       FROM auction_results AS r
+       INNER JOIN auctions AS a ON a.id = r.auction_id
+       WHERE r.result_status = 'awarded'
+         AND r.winner_company_id = ?
+         AND a.status = 'closed'
+       ORDER BY r.closed_at DESC, a.id DESC`,
+    )
+    .bind(user.companyId)
+    .all<WonAuctionSummary>();
+
+  return result.results;
 }
 
 export async function getAuction(

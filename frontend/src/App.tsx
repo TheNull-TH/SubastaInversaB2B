@@ -14,6 +14,7 @@ import { SupplierAuctionListPage } from './pages/SupplierAuctionListPage.tsx';
 import { SupplierBidsPage } from './pages/SupplierBidsPage.tsx';
 import { AuctionResultsPage } from './pages/AuctionResultsPage.tsx';
 import { AuctionResultsListPage } from './pages/AuctionResultsListPage.tsx';
+import { SupplierWonAuctionsPage } from './pages/SupplierWonAuctionsPage.tsx';
 
 function App(): React.ReactElement {
   return (
@@ -93,6 +94,14 @@ function App(): React.ReactElement {
             element={
               <RequireAuth roles={['supplier']}>
                 <SupplierAuctionListPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/supplier-won-auctions"
+            element={
+              <RequireAuth roles={['supplier']}>
+                <SupplierWonAuctionsPage />
               </RequireAuth>
             }
           />

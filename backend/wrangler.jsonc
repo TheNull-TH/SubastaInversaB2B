@@ -3,6 +3,11 @@
   "name": "subastas-inversas-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-09",
+  "vars": {
+    "JWT_ISSUER": "subastas-inversas-b2b",
+    "JWT_AUDIENCE": "subastas-inversas-api",
+    "TURNSTILE_ENABLED": "false"
+  },
   "assets": {
     "directory": "../frontend/dist",
     "binding": "ASSETS",
@@ -13,7 +18,7 @@
     {
       "binding": "DB",
       "database_name": "subastas-inversas-db",
-      "database_id": "PEGAR_DATABASE_ID_AQUI",
+      "database_id": "317bab5d-0d46-4319-901c-d33004445690",
       "migrations_dir": "migrations"
     }
   ],

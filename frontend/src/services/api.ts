@@ -8,6 +8,7 @@ import type {
   CreateAuctionInput,
   LoginCredentials,
   RegisterData,
+  WonAuction,
 } from '../types/auth.ts';
 
 const API_BASE = '/api';
@@ -219,6 +220,11 @@ export const api = {
       `/auctions/${encodeURIComponent(id)}/results`,
     );
     return result.result;
+  },
+
+  async getWonAuctions(): Promise<WonAuction[]> {
+    const result = await request<{ auctions: WonAuction[] }>('/auctions/won');
+    return result.auctions;
   },
 
   async joinAuction(id: string): Promise<JoinResponse['participation']> {

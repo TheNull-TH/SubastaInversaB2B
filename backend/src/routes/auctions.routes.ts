@@ -17,6 +17,7 @@ import {
   joinAuction,
   listAuctionBids,
   listAuctions,
+  listWonAuctions,
   updateAuction,
 } from "../services/auctions.service.ts";
 import type { Env } from "../types/env";
@@ -69,6 +70,23 @@ auctionRoutes.post(
         { success: true, message: "Licitación creada", data: { auction } },
         201,
       );
+    } catch (error) {
+      return respondToAuctionError(context, error);
+    }
+  },
+);
+
+auctionRoutes.get(
+  "/won",
+  requireAuth,
+  requireRole("supplier"),
+  async (context) => {
+    try {
+      const auctions = await listWonAuctions(
+        context.env.DB,
+        context.get("authenticatedUser"),
+      );
+      return context.json({ success: true, data: { auctions } });
     } catch (error) {
       return respondToAuctionError(context, error);
     }

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Alert } from '../components/ui/Alert.tsx';
+import { TurnstileWidget } from '../components/auth/TurnstileWidget.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { Input } from '../components/ui/Input.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -11,12 +12,22 @@ export function LoginPage(): React.ReactElement {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileAttempt, setTurnstileAttempt] = useState(0);
+  const turnstileEnabled = import.meta.env.VITE_TURNSTILE_ENABLED === 'true';
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     clearError();
     try {
-      await login({ email, password }, rememberMe);
+      const challengeToken = turnstileToken;
+      setTurnstileToken(null);
+      setTurnstileAttempt((attempt) => attempt + 1);
+      await login({
+        email,
+        password,
+        ...(challengeToken ? { turnstileToken: challengeToken } : {}),
+      }, rememberMe);
       navigate('/', { replace: true });
     } catch {
       // The authentication context exposes the server error in the form.
@@ -62,7 +73,17 @@ export function LoginPage(): React.ReactElement {
               />
               Mantener la sesión en este dispositivo
             </label>
-            <Button className="w-full" disabled={isLoading} isLoading={isLoading} type="submit">
+            <TurnstileWidget
+              key={turnstileAttempt}
+              onTokenChange={setTurnstileToken}
+              token={turnstileToken}
+            />
+            <Button
+              className="w-full"
+              disabled={isLoading || (turnstileEnabled && !turnstileToken)}
+              isLoading={isLoading}
+              type="submit"
+            >
               Iniciar sesión
             </Button>
           </form>

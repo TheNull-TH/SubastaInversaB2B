@@ -6,8 +6,8 @@ export const JWT_SECRET_MAX_BYTES = 4_096;
 
 export const PBKDF2_ALGORITHM = "PBKDF2";
 export const PBKDF2_HASH = "SHA-256";
-export const PBKDF2_ITERATIONS = 600_000;
-export const PBKDF2_MAX_VERIFY_ITERATIONS = 1_000_000;
+export const PBKDF2_ITERATIONS = 5_000;
+export const PBKDF2_MAX_VERIFY_ITERATIONS = 10_000;
 export const PBKDF2_SALT_BYTES = 16;
 export const PBKDF2_KEY_BITS = 256;
 

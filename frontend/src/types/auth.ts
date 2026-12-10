@@ -62,6 +62,14 @@ export interface AuctionResult {
   isWinner?: boolean;
 }
 
+export interface WonAuction {
+  id: string;
+  title: string;
+  currencyCode: string;
+  winningOfferMinor: number;
+  closedAt: string;
+}
+
 export interface CreateAuctionInput {
   title: string;
   description: string;

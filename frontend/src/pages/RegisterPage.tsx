@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { TurnstileWidget } from '../components/auth/TurnstileWidget.tsx';
 import { Alert } from '../components/ui/Alert.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { Input } from '../components/ui/Input.tsx';
@@ -17,6 +18,9 @@ export function RegisterPage(): React.ReactElement {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [role, setRole] = useState<PublicRole>('requester');
   const [formError, setFormError] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileAttempt, setTurnstileAttempt] = useState(0);
+  const turnstileEnabled = import.meta.env.VITE_TURNSTILE_ENABLED === 'true';
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -33,6 +37,9 @@ export function RegisterPage(): React.ReactElement {
     }
 
     try {
+      const challengeToken = turnstileToken;
+      setTurnstileToken(null);
+      setTurnstileAttempt((attempt) => attempt + 1);
       await register({
         businessName,
         taxId,
@@ -41,6 +48,7 @@ export function RegisterPage(): React.ReactElement {
         email,
         password,
         role,
+        ...(challengeToken ? { turnstileToken: challengeToken } : {}),
       });
       navigate('/login', {
         replace: true,
@@ -127,7 +135,19 @@ export function RegisterPage(): React.ReactElement {
               value={confirmPassword}
             />
             <div className="sm:col-span-2">
-              <Button className="w-full" disabled={isLoading} isLoading={isLoading} type="submit">
+              <TurnstileWidget
+                key={turnstileAttempt}
+                onTokenChange={setTurnstileToken}
+                token={turnstileToken}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <Button
+                className="w-full"
+                disabled={isLoading || (turnstileEnabled && !turnstileToken)}
+                isLoading={isLoading}
+                type="submit"
+              >
                 Crear cuenta
               </Button>
             </div>
@@ -135,9 +155,6 @@ export function RegisterPage(): React.ReactElement {
           <p className="mt-6 text-center text-sm text-neutral-600">
             ¿Ya tienes una cuenta?{' '}
             <Link className="font-semibold text-primary-default hover:underline" to="/login">Iniciar sesión</Link>
-          </p>
-          <p className="mt-4 text-xs text-neutral-500">
-            En este entorno de demostración Turnstile debe estar deshabilitado. Si se habilita en backend, se debe configurar su widget antes de registrar.
           </p>
         </section>
       </main>

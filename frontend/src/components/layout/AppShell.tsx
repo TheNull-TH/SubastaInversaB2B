@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 
-type IconName = 'home' | 'list' | 'plus' | 'results' | 'history';
+type IconName = 'home' | 'list' | 'plus' | 'results' | 'history' | 'award';
 
 interface NavigationItem {
   label: string;
@@ -17,6 +17,7 @@ function NavigationIcon({ name }: { name: IconName }) {
     plus: 'M12 5v14m-7-7h14',
     results: 'M4 5h16M4 10h16M4 15h7m-7 4h7m4-4 2 2 4-4',
     history: 'M3 12a9 9 0 1 0 2.64-6.36L3 8m0-5v5h5m4-1v5l3 2',
+    award: 'M12 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8M9 14l-2 7 5-3 5 3-2-7',
   };
 
   return (
@@ -50,6 +51,7 @@ export function AppShell({
       ? [
           { label: 'Panel principal', to: '/supplier-dashboard', icon: 'home' },
           { label: 'Ver licitaciones', to: '/supplier-auctions', icon: 'list' },
+          { label: 'Licitaciones ganadas', to: '/supplier-won-auctions', icon: 'award' },
           { label: 'Historial de ofertas', to: '/supplier-bids', icon: 'history' },
         ]
       : user?.role === 'admin'

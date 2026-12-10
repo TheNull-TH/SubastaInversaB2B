@@ -21,19 +21,40 @@ before(async (context) => {
   const startedAt = performance.now();
   fixtureHash = await hashPassword(TEST_PASSWORD);
   context.diagnostic(
-    `PBKDF2 hash generation (600000 iterations, Node local): ${(performance.now() - startedAt).toFixed(1)} ms; this is not a Workers CPU measurement.`,
+    `PBKDF2 hash generation (5000 iterations, Node local): ${(performance.now() - startedAt).toFixed(1)} ms; this is not a Workers CPU measurement.`,
   );
 });
 
 test("PBKDF2 stores the configured format and verifies without plaintext storage", async () => {
-  assert.match(fixtureHash, /^pbkdf2\$sha256\$600000\$/);
+  assert.match(fixtureHash, /^pbkdf2\$sha256\$5000\$/);
   assert.equal(await verifyPassword(TEST_PASSWORD, fixtureHash), true);
   assert.equal(await verifyPassword("Wrong-Local-Password#2026", fixtureHash), false);
   assert.equal(await verifyPassword(TEST_PASSWORD, "sha256$invalid"), false);
   assert.equal(
     await verifyPassword(
       TEST_PASSWORD,
-      "pbkdf2$sha256$1000001$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "pbkdf2$sha256$10001$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    ),
+    false,
+  );
+  assert.equal(
+    await verifyPassword(
+      TEST_PASSWORD,
+      "pbkdf2$sha256$20000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    ),
+    false,
+  );
+  assert.equal(
+    await verifyPassword(
+      TEST_PASSWORD,
+      "pbkdf2$sha256$100000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    ),
+    false,
+  );
+  assert.equal(
+    await verifyPassword(
+      TEST_PASSWORD,
+      "pbkdf2$sha256$600000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     ),
     false,
   );
@@ -55,7 +76,7 @@ test("register creates a company, user and audit event without returning the pas
   assert.equal(database.companies.size, 1);
   assert.equal(database.users.size, 1);
   assert.equal(database.auditLogs[0].action, "auth.user_registered");
-  assert.match([...database.users.values()][0].passwordHash, /^pbkdf2\$sha256\$600000\$/);
+  assert.match([...database.users.values()][0].passwordHash, /^pbkdf2\$sha256\$5000\$/);
 });
 
 test("requesters can register with a matching company type", async () => {
@@ -387,11 +408,33 @@ test("a token with a different issuer is rejected", async () => {
   assert.equal(response.status, 401);
 });
 
-test("Turnstile may be disabled explicitly for local development", async () => {
+test("Turnstile may be disabled without a secret", async () => {
   assert.equal(
     await verifyTurnstile(null, makeEnvironment(new FakeDatabase())),
     true,
   );
+});
+
+test("registration and login work when Turnstile is disabled without a secret", async () => {
+  const database = new FakeDatabase();
+  const environment = makeEnvironment(database, {
+    TURNSTILE_ENABLED: "false",
+  });
+  const app = createTestApp(environment);
+  const input = registerInput();
+
+  const registration = await app.request(
+    "/api/auth/register",
+    jsonRequest(input),
+  );
+  assert.equal(registration.status, 201);
+
+  const login = await app.request(
+    "/api/auth/login",
+    jsonRequest({ email: input.email, password: input.password }),
+  );
+  assert.equal(login.status, 200);
+  assert.equal(typeof (await login.json()).data.accessToken, "string");
 });
 
 test("Turnstile rejects an invalid token when enabled", async () => {
