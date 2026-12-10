@@ -58,6 +58,7 @@ export interface AuctionResult {
   savingsMinor: number | null;
   closedAt: string;
   winnerAnonymousNumber: number | null;
+  winnerCompanyName?: string | null;
   isWinner?: boolean;
 }
 

@@ -51,6 +51,7 @@ export interface AuctionResultSummary {
   savingsMinor: number | null;
   closedAt: string;
   winnerAnonymousNumber: number | null;
+  winnerCompanyName?: string | null;
   isWinner?: boolean;
 }
 
@@ -224,6 +225,17 @@ export async function getAuctionResult(
   const ownWinnerColumn = user.role === "supplier"
     ? ", CASE WHEN r.winner_company_id = ? THEN 1 ELSE 0 END AS isWinner"
     : "";
+  const ownerCanIdentifyWinner =
+    user.role === "requester" &&
+    user.id === auction.requesterUserId &&
+    user.companyId === auction.requesterCompanyId;
+  const winnerCompanyColumn = ownerCanIdentifyWinner
+    ? ", winning_company.business_name AS winnerCompanyName"
+    : "";
+  const winnerCompanyJoin = ownerCanIdentifyWinner
+    ? `LEFT JOIN companies AS winning_company
+         ON winning_company.id = r.winner_company_id`
+    : "";
   const statement = database.prepare(
     `SELECT
        r.result_status AS resultStatus,
@@ -232,10 +244,12 @@ export async function getAuctionResult(
        r.closed_at AS closedAt,
        p.anonymous_number AS winnerAnonymousNumber
        ${ownWinnerColumn}
+       ${winnerCompanyColumn}
      FROM auction_results AS r
      LEFT JOIN auction_participants AS p
        ON p.auction_id = r.auction_id
       AND p.supplier_company_id = r.winner_company_id
+     ${winnerCompanyJoin}
      WHERE r.auction_id = ?
      LIMIT 1`,
   );

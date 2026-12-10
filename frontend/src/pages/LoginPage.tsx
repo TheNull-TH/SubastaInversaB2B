@@ -26,7 +26,7 @@ export function LoginPage(): React.ReactElement {
   return (
     <div className="flex min-h-screen flex-col bg-bg text-neutral-900">
       <header className="border-b border-neutral-200 bg-surface px-6 py-4">
-        <Link className="font-semibold text-primary-default" to="/">Subastas Inversas B2B</Link>
+        <Link className="font-semibold text-primary-default" to="/">NexoBid</Link>
       </header>
       <main className="flex flex-1 items-center justify-center px-4 py-12">
         <section className="w-full max-w-md rounded-xl border border-neutral-200 bg-surface p-6 shadow-lg sm:p-8">

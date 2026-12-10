@@ -16,6 +16,7 @@ export function AuctionResultsPage(): React.ReactElement {
   const [result, setResult] = useState<AuctionResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [contactModalOpen, setContactModalOpen] = useState(false);
 
   useEffect(() => {
     if (!id) {
@@ -48,9 +49,14 @@ export function AuctionResultsPage(): React.ReactElement {
   }
 
   const hasWinner = result.resultStatus === 'awarded';
+  const winnerCompanyName = result.winnerCompanyName?.trim() || null;
+  const canContactWinner =
+    user?.role === 'requester' && hasWinner && winnerCompanyName !== null;
   const outcome = user?.role === 'supplier'
     ? result.isWinner ? 'Tu empresa obtuvo la oferta ganadora.' : 'La licitación finalizó.'
-    : result.winnerAnonymousNumber === null
+    : winnerCompanyName
+      ? `Empresa ganadora: ${winnerCompanyName}`
+      : result.winnerAnonymousNumber === null
       ? 'La licitación finalizó sin ofertas.'
       : `Oferta ganadora: Proveedor #${result.winnerAnonymousNumber}`;
 
@@ -82,21 +88,73 @@ export function AuctionResultsPage(): React.ReactElement {
             <dd className="mt-1 font-medium">{new Date(result.closedAt).toLocaleString('es-PE')}</dd>
           </div>
           <div>
-            <dt className="text-sm text-neutral-500">Identidad del ganador</dt>
+            <dt className="text-sm text-neutral-500">
+              {winnerCompanyName ? 'Empresa ganadora' : 'Identidad del ganador'}
+            </dt>
             <dd className="mt-1 font-medium">
-              {result.winnerAnonymousNumber === null
+              {winnerCompanyName ?? (result.winnerAnonymousNumber === null
                 ? 'Sin ganador'
-                : `Proveedor #${result.winnerAnonymousNumber}`}
+                : `Proveedor #${result.winnerAnonymousNumber}`)}
             </dd>
           </div>
         </dl>
-        <p className="mt-6 rounded-lg bg-neutral-100 p-3 text-xs text-neutral-600">
-          Los resultados disponibles en esta vista no muestran nombres ni empresas de los competidores.
-        </p>
-        <Link className="mt-6 inline-flex rounded-lg bg-primary-default px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark" to={`/auctions/${auction.id}`}>
-          Ver detalle e historial
-        </Link>
+        <div className="mt-6 flex flex-wrap gap-3">
+          {canContactWinner && (
+            <button
+              className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary-default px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-primary-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-default"
+              onClick={() => setContactModalOpen(true)}
+              type="button"
+            >
+              Contactar proveedor ganador
+            </button>
+          )}
+          <Link className="inline-flex min-h-11 items-center rounded-lg border border-primary-default px-4 py-2 text-sm font-semibold text-primary-default hover:bg-primary-faint" to={`/auctions/${auction.id}`}>
+            Ver detalle e historial
+          </Link>
+        </div>
       </section>
+      {canContactWinner && contactModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            aria-label="Cerrar modal de contacto"
+            className="absolute inset-0 h-full w-full cursor-default bg-slate-950/60"
+            onClick={() => setContactModalOpen(false)}
+            type="button"
+          />
+          <section
+            aria-labelledby="winner-contact-title"
+            aria-modal="true"
+            className="relative z-10 w-full max-w-md rounded-2xl border border-neutral-200 bg-surface p-6 shadow-2xl sm:p-8"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setContactModalOpen(false);
+            }}
+            role="dialog"
+          >
+            <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-xl bg-second-faint text-second-default" aria-hidden="true">
+              <svg className="h-6 w-6" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24">
+                <path d="M5 12.5 9.5 17 19 7.5" />
+              </svg>
+            </div>
+            <h2 className="text-xl font-semibold text-primary-default" id="winner-contact-title">
+              Contactar proveedor ganador
+            </h2>
+            <p className="mt-3 text-sm leading-6 text-neutral-700">
+              Empresa ganadora: <strong>{winnerCompanyName}</strong>.
+            </p>
+            <p className="mt-2 text-sm leading-6 text-neutral-600">
+              Continúa el contacto por los canales que acuerdes con el proveedor.
+            </p>
+            <button
+              autoFocus
+              className="mt-6 w-full rounded-lg border border-neutral-300 px-4 py-2.5 text-sm font-semibold text-neutral-700 hover:bg-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-default"
+              onClick={() => setContactModalOpen(false)}
+              type="button"
+            >
+              Cerrar
+            </button>
+          </section>
+        </div>
+      )}
     </AppShell>
   );
 }

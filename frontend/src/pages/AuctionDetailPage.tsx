@@ -339,7 +339,7 @@ export function AuctionDetailPage(): React.ReactElement {
                   value={bidValue}
                 />
                 <p className="text-xs text-neutral-500">
-                  La oferta debe respetar el decremento mínimo de {formatMinorCurrency(auction.minimumDecrementMinor, auction.currencyCode)}. El servidor decide si es válida.
+                  Reduce la oferta vigente en al menos {formatMinorCurrency(auction.minimumDecrementMinor, auction.currencyCode)}. Puedes reducirla más; el servidor valida cada oferta.
                 </p>
                 <Button className="w-full" disabled={!isConnected} type="submit">
                   Enviar oferta

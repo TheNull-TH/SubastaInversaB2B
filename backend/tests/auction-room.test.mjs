@@ -40,6 +40,52 @@ test("accepted bids persist before updating room state and broadcasting anonymou
   assert.equal("supplierCompanyId" in firstSocket.messages[0], false);
 });
 
+test("bids may reduce more than the minimum and need not be decrement multiples", async () => {
+  for (const amountMinor of [950, 900, 925, 800]) {
+    const { room, database, state } = createRoom({
+      currentLowestOfferMinor: 1_000,
+      bidSequence: 1,
+      ceilingPriceMinor: 1_000,
+      minimumDecrementMinor: 50,
+    });
+    const socket = addSocket(state, firstSupplier);
+
+    await room.webSocketMessage(
+      socket,
+      JSON.stringify({ type: "BID", amountMinor }),
+    );
+
+    assert.equal(database.bids.length, 1, `${amountMinor} should be accepted`);
+    assert.equal(database.auction.currentLowestOfferMinor, amountMinor);
+    assert.equal(state.roomState.currentLowestOfferMinor, amountMinor);
+    assert.equal(socket.messages[0].type, "BID_ACCEPTED");
+  }
+});
+
+test("bids below the required reduction and bids that do not decrease are rejected", async () => {
+  for (const amountMinor of [980, 1_000, 1_001]) {
+    const { room, database, state } = createRoom({
+      currentLowestOfferMinor: 1_000,
+      bidSequence: 1,
+      ceilingPriceMinor: 1_000,
+      minimumDecrementMinor: 50,
+    });
+    const socket = addSocket(state, firstSupplier);
+
+    await room.webSocketMessage(
+      socket,
+      JSON.stringify({ type: "BID", amountMinor }),
+    );
+
+    assert.equal(database.bids.length, 0, `${amountMinor} should be rejected`);
+    assert.equal(database.auction.currentLowestOfferMinor, 1_000);
+    assert.equal(state.roomState.currentLowestOfferMinor, 1_000);
+    assert.deepEqual(socket.messages, [
+      { type: "BID_REJECTED", reason: "La oferta no cumple el decremento mínimo." },
+    ]);
+  }
+});
+
 test("invalid and insufficiently decreased bids do not alter D1 or room state", async () => {
   const { room, database, state } = createRoom({
     currentLowestOfferMinor: 95_000,
@@ -270,6 +316,8 @@ async function synchronizeRoom(room) {
 function createRoom({
   currentLowestOfferMinor = null,
   bidSequence = 0,
+  ceilingPriceMinor = 100_000,
+  minimumDecrementMinor = 1_000,
   status = "open",
   startsAt = new Date(Date.now() - 60_000).toISOString(),
   endsAt = new Date(Date.now() + 3_600_000).toISOString(),
@@ -277,6 +325,8 @@ function createRoom({
   const database = new FakeDatabase({
     currentLowestOfferMinor,
     bidSequence,
+    ceilingPriceMinor,
+    minimumDecrementMinor,
     status,
     startsAt,
     endsAt,
@@ -410,15 +460,23 @@ class FakeDatabase {
   results = new Map();
   failResultInsert = false;
 
-  constructor({ currentLowestOfferMinor, bidSequence, status, startsAt, endsAt }) {
+  constructor({
+    currentLowestOfferMinor,
+    bidSequence,
+    ceilingPriceMinor,
+    minimumDecrementMinor,
+    status,
+    startsAt,
+    endsAt,
+  }) {
     const now = Date.now();
     this.auction = {
       auctionId,
       status,
       startsAt,
       endsAt,
-      ceilingPriceMinor: 100_000,
-      minimumDecrementMinor: 1_000,
+      ceilingPriceMinor,
+      minimumDecrementMinor,
       currencyCode: "PEN",
       currentLowestOfferMinor,
       bidSequence,

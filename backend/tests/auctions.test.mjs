@@ -23,6 +23,11 @@ const otherRequester = {
   email: "other@example.test",
   companyName: "Other Company",
 };
+const sameCompanyRequester = {
+  ...requester,
+  id: "0ac1a3b2-0e22-4ae3-8f2f-83d279e32b4c",
+  email: "colleague@example.test",
+};
 const supplier = {
   ...requester,
   id: "3eb40ec1-390e-4580-bb98-a64c42c7eec7",
@@ -236,7 +241,7 @@ test("bid history is anonymous and only participating suppliers can read it", as
   assert.equal(nonParticipantResponse.status, 403);
 });
 
-test("closed auction results expose an anonymous winner to authorized participants", async () => {
+test("closed results reveal the winner company only to the auction owner", async () => {
   const context = await createContext();
   const id = "32000000-0000-4000-8000-000000000001";
   context.database.seedAuction({ requester, id, status: "closed" });
@@ -264,17 +269,37 @@ test("closed auction results expose an anonymous winner to authorized participan
   assert.equal(supplierResult.winnerAnonymousNumber, 1);
   assert.equal(supplierResult.isWinner, true);
   assert.equal("winnerCompanyId" in supplierResult, false);
+  assert.equal("winnerCompanyName" in supplierResult, false);
 
   const requesterResponse = await context.request(
     `/api/auctions/${id}/results`,
     {},
     requester,
   );
+  assert.equal(requesterResponse.status, 200, await requesterResponse.clone().text());
   const requesterResult = (await requesterResponse.json()).data.result;
-  assert.equal(requesterResponse.status, 200);
   assert.equal(requesterResult.finalPriceMinor, 90_000);
+  assert.equal(requesterResult.winnerCompanyName, supplier.companyName);
   assert.equal("isWinner" in requesterResult, false);
   assert.equal("winnerCompanyId" in requesterResult, false);
+
+  const colleagueResponse = await context.request(
+    `/api/auctions/${id}/results`,
+    {},
+    sameCompanyRequester,
+  );
+  assert.equal(colleagueResponse.status, 200, await colleagueResponse.clone().text());
+  const colleagueResult = (await colleagueResponse.json()).data.result;
+  assert.equal("winnerCompanyName" in colleagueResult, false);
+
+  const administratorResponse = await context.request(
+    `/api/auctions/${id}/results`,
+    {},
+    administrator,
+  );
+  const administratorResult = (await administratorResponse.json()).data.result;
+  assert.equal(administratorResponse.status, 200);
+  assert.equal("winnerCompanyName" in administratorResult, false);
 
   const otherRequesterResponse = await context.request(
     `/api/auctions/${id}/results`,
@@ -282,6 +307,31 @@ test("closed auction results expose an anonymous winner to authorized participan
     otherRequester,
   );
   assert.equal(otherRequesterResponse.status, 403);
+});
+
+test("no-bids results do not include a winner company", async () => {
+  const context = await createContext();
+  const id = "33000000-0000-4000-8000-000000000001";
+  context.database.seedAuction({ requester, id, status: "closed" });
+  context.database.results.set(id, {
+    resultStatus: "no_bids",
+    finalPriceMinor: null,
+    savingsMinor: null,
+    closedAt: new Date().toISOString(),
+    winnerCompanyId: null,
+  });
+
+  const response = await context.request(
+    `/api/auctions/${id}/results`,
+    {},
+    requester,
+  );
+  const result = (await response.json()).data.result;
+
+  assert.equal(response.status, 200);
+  assert.equal(result.resultStatus, "no_bids");
+  assert.equal(result.winnerAnonymousNumber, null);
+  assert.equal(result.winnerCompanyName, null);
 });
 
 test("only the requester owner can update a scheduled auction", async () => {
@@ -438,7 +488,7 @@ test("suppliers cannot join closed auctions or act without the supplier role", a
 async function createContext() {
   const database = new FakeDatabase();
   const roomSyncs = [];
-  for (const user of [requester, otherRequester, supplier, secondSupplier, thirdSupplier, administrator]) {
+  for (const user of [requester, otherRequester, sameCompanyRequester, supplier, secondSupplier, thirdSupplier, administrator]) {
     database.seedUser(user);
   }
 
@@ -462,7 +512,7 @@ async function createContext() {
   app.route("/api/auctions", auctionRoutes);
 
   const tokens = new Map();
-  for (const user of [requester, otherRequester, supplier, secondSupplier, thirdSupplier, administrator]) {
+  for (const user of [requester, otherRequester, sameCompanyRequester, supplier, secondSupplier, thirdSupplier, administrator]) {
     tokens.set(user.id, await issueAccessToken(user, environment));
   }
 
@@ -601,6 +651,14 @@ class FakeDatabase {
         savingsMinor: result.savingsMinor,
         closedAt: result.closedAt,
         winnerAnonymousNumber: winner?.anonymousNumber ?? null,
+        ...(sql.includes("AS winnerCompanyName")
+          ? {
+              winnerCompanyName:
+                [supplier, secondSupplier, thirdSupplier].find(
+                  (company) => company.companyId === result.winnerCompanyId,
+                )?.companyName ?? null,
+            }
+          : {}),
         ...(sql.includes("AS isWinner")
           ? { isWinner: Number(values[0] === result.winnerCompanyId) }
           : {}),
